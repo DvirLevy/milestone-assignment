@@ -3,8 +3,7 @@
 Automation solution for the BriefCam RMS home assignment: a Python framework (API client, Selenium
 UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 
-> **Status: Tasks 1-5 implemented; Tasks 6-8 (Terraform, cleanup CLI, troubleshooting) are not
-> started.** Tasks are built one at a time. This README documents only what exists. See
+> **Status: Tasks 1-6 implemented; Tasks 7-8 (cleanup CLI, troubleshooting) are not started.** Tasks are built one at a time. This README documents only what exists. See
 > [Implementation status](#implementation-status).
 
 ## Implementation status
@@ -19,7 +18,8 @@ UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 | Task 4: Docker image | Built and run locally as linux/amd64 under emulation on Apple Silicon (see [Docker](#docker)); not yet run in CI |
 | Task 5: quality gate (`tools/quality_gate.py`) | Implemented; unit-tested; run against real reports |
 | Task 5: GitHub Actions workflow | Written and linted with actionlint; its steps were replayed locally with the same docker/gate commands. **Not yet run on GitHub.** |
-| Tasks 6-8: Terraform, cleanup CLI, troubleshooting | Not started |
+| Task 6: Terraform for Azure Container Instances | Written; `fmt -check`, `init -backend=false`, `validate` pass (pinned Docker image). **Never planned, applied or deployed.** |
+| Tasks 7-8: cleanup CLI, troubleshooting | Not started |
 
 ## Architecture
 
@@ -65,13 +65,14 @@ src/briefcam_automation/
 tests/{unit,api,ui}/ + conftest.py
 .env.dev  .env.test           # committed, non-secret
 tools/quality_gate.py         # CI quality gate (standard library only)
+terraform/                    # main.tf variables.tf outputs.tf versions.tf .terraform.lock.hcl
 .github/workflows/automation.yml
 Dockerfile  .dockerignore
 pyproject.toml  requirements.txt  requirements-dev.txt  .python-version
 ```
 
-Packages for later tasks (`tools/cleanup/`, `terraform/`) are created when their task is
-implemented.
+The cleanup CLI (`tools/cleanup/`, Task 7) and `docs/troubleshooting.md` (Task 8) are created when
+their task is implemented.
 
 ## Technology stack
 
@@ -221,6 +222,105 @@ from this run's id and attempt, so it cannot remove another run's resources. It 
 the runner is killed outright (power loss, forced termination, timeout of the whole job) no step
 runs. GitHub-hosted runners are discarded after each job, so nothing leaks there; on a
 self-hosted runner leftovers would need a separate periodic prune.
+
+## Azure infrastructure (Terraform)
+
+> **Validated statically only.** Nothing here has been planned, applied or deployed; no Azure
+> account or credentials were used and no cloud resource exists.
+
+`terraform/` defines one temporary environment: a **resource group** and an **Azure Container
+Instances** container group that runs the automation image once (`restart_policy = "Never"`,
+no public IP) and stops.
+
+**Why ACI.** The workload is a short-lived, single-container batch job. ACI starts a container
+in seconds with no cluster, VM or control plane to operate, bills per second only while it runs,
+and each group is isolated. AKS, VMs or App Service would add standing infrastructure that
+needs patching and costs money while idle.
+
+### Variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `environment_name` | required | Short env name (`nightly`, `pr-42`); 1-12 chars `[a-z0-9-]` |
+| `pipeline_run_id` | required | CI run id; part of names and the `pipeline_run_id` tag |
+| `owner` | required | `owner` tag |
+| `container_image` | required | Image reference (prefer an immutable tag or digest) |
+| `location` | `westeurope` | Azure region |
+| `cpu` / `memory_gb` | `1` / `4` | Container resources (memory at least 2 for headless Chrome) |
+| `ttl_hours` | `24` | Whole hours; written to the `ttl` tag |
+| `name_prefix` | `briefcam-auto` | Fixed name prefix (the cleanup CLI scopes on it) |
+| `purpose` | `briefcam-automation` | `purpose` tag (the cleanup CLI scopes on it) |
+| `environment_variables` | `{}` | Non-secret `AUTOMATION_*` settings |
+| `registry_server` / `registry_identity_id` | `null` | Private registry and the managed identity that pulls from it (set together) |
+
+### Metadata contract (shared with the cleanup CLI)
+
+| Field | Format | Notes |
+|---|---|---|
+| `owner` | string | Required |
+| `purpose` | string | `briefcam-automation`; cleanup only touches this purpose |
+| `creation_time` | `YYYY-MM-DDTHH:MM:SSZ` | UTC, second precision, set once by `time_static` |
+| `ttl` | integer string, **hours** | Azure tag values are strings; `"24"` |
+| `pipeline_run_id` | string | Required |
+
+`expiration_time = creation_time + ttl hours`; the `expires_at` output computes it the same way
+the cleanup CLI will. **`creation_time` stays stable** because it comes from `time_static`, which
+is evaluated once at creation, whereas `timestamp()` would change on every run. (That the value
+stays unchanged across a second apply is a property of the provider and is *not* demonstrated
+here: no apply was run.)
+
+### Design notes
+
+- **Independent environments.** Every environment is its own resource group with its own state
+  (use a distinct state key per environment, e.g. `<environment_name>-<run id>.tfstate`), so
+  parallel environments share nothing.
+- **Naming and collisions.** Names are `<prefix>-<environment>-<run id>-<4-char random suffix>`,
+  at most 57 characters (limit 63). The run id separates pipelines; the random suffix separates a
+  re-run of the same run id. Input validation enforces the length and character rules.
+- **How Azure gets the image.** A public registry needs nothing. For a private registry (ACR),
+  set `registry_server` and `registry_identity_id`: a user-assigned managed identity with the
+  `AcrPull` role pulls the image, so **no registry password exists** anywhere. *Not implemented:*
+  the workflow does not push the image to any registry yet.
+- **Credentials.** Nothing sensitive is in the Terraform files. Terraform authenticates to Azure
+  from the environment (`ARM_SUBSCRIPTION_ID`; in CI a GitHub OIDC federated credential, so no
+  stored client secret). Application secrets, if ever needed, would come from Key Vault as secure
+  environment variables; `environment_variables` deliberately accepts non-secret values only.
+- **Preserving artifacts in a real deployment** *(proposal, not implemented)*. A container
+  group's filesystem is lost when it is deleted. Mount an Azure Files share at `/app/artifacts`
+  (storage key read from Key Vault), or upload to Blob Storage with the managed identity at the
+  end of the run; `az container logs` covers the console log in the meantime.
+- **Remote state** *(proposal, not configured)*. Use the `azurerm` backend on a storage account
+  with blob versioning and soft delete, and Entra authentication instead of account keys:
+  `terraform init -backend-config="storage_account_name=..." -backend-config="container_name=..."
+  -backend-config="key=<environment>.tfstate" -backend-config="use_azuread_auth=true"`.
+  **Locking** uses an Azure blob lease taken automatically during plan/apply, so two runs cannot
+  write the same state at once. **Access control** is RBAC: the pipeline identity gets
+  `Storage Blob Data Contributor` on that container only; people get read access at most.
+  State can contain sensitive values, so the account is private with no public blob access.
+- **Removal after execution.** The environment is one resource group: `terraform destroy` (run
+  from an `if: always()` pipeline step) or `az group delete` removes everything at once.
+- **Expired environments.** If the pipeline died before destroying, the `ttl` and
+  `creation_time` tags let the cleanup CLI (Task 7) find environments past their expiry; it runs
+  as a dry run by default and only touches resources with this project's purpose and name prefix.
+
+### Validation (the only thing that was run)
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD/terraform:/workspace" -w /workspace \
+  hashicorp/terraform:1.17.3 fmt -check -diff
+docker run ... hashicorp/terraform:1.17.3 init -backend=false -input=false
+docker run ... hashicorp/terraform:1.17.3 validate
+```
+
+Terraform is not installed locally, so the pinned image is used; the CI `terraform` job runs the
+same three commands. Variable validation rules were also exercised with `terraform console`
+(read-only). Providers are pinned (`azurerm ~> 5.16`, `time ~> 0.14`, `random ~> 3.9`) and
+`.terraform.lock.hcl` is committed with hashes for linux and macOS on amd64 and arm64.
+
+**Not validated:** `terraform plan` and `apply` against a real subscription; whether ACI accepts
+the chosen region, quota or sizes; Chrome's behaviour inside ACI; the private-registry identity
+path; the state backend; and the observed tag values after a real creation. `validate` proves the
+configuration is syntactically and schema-correct, not that the deployment works.
 
 ## Logging
 
