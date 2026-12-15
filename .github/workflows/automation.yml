@@ -30,6 +30,8 @@ concurrency:
 
 env:
   IMAGE_NAME: briefcam-automation
+  # Same pinned image as local validation (see README), so CI and laptops use one Terraform.
+  TERRAFORM_IMAGE: hashicorp/terraform:1.17.3
 
 jobs:
   validate:
@@ -49,6 +51,28 @@ jobs:
         run: ruff check .
       - name: Ruff format check
         run: ruff format --check .
+
+  terraform:
+    name: "Terraform validation (no apply, no credentials)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: terraform fmt -check
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "${PWD}/terraform:/workspace" -w /workspace "${TERRAFORM_IMAGE}" \
+            fmt -check -diff
+      - name: terraform init -backend=false
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "${PWD}/terraform:/workspace" -w /workspace "${TERRAFORM_IMAGE}" \
+            init -backend=false -input=false
+      - name: terraform validate
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "${PWD}/terraform:/workspace" -w /workspace "${TERRAFORM_IMAGE}" \
+            validate
 
   test:
     name: "Stages 2-6: build, test, gate, publish, clean up"
