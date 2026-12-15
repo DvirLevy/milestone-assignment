@@ -1,0 +1,11 @@
+2026-12-15T13:44:16.833Z | INFO     | dc7040d69131 | briefcam_automation.logging_config | Logging configured: level=INFO execution_id=dc7040d69131 file=PROJECT_ROOT/artifacts/logs/execution_20261215T134416Z.log
+2026-12-15T13:44:16.833Z | INFO     | dc7040d69131 | __main__ | Started (env=test, seed=42, log=PROJECT_ROOT/artifacts/logs/execution_20261215T134416Z.log)
+2026-12-15T13:44:16.912Z | INFO     | dc7040d69131 | briefcam_automation.api.http_client | HTTP GET https://rickandmortyapi.com/api/episode?page=1 -> 200 (76 ms)
+2026-12-15T13:44:16.946Z | INFO     | dc7040d69131 | briefcam_automation.api.http_client | HTTP GET https://rickandmortyapi.com/api/episode?page=2 -> 200 (33 ms)
+2026-12-15T13:44:16.990Z | INFO     | dc7040d69131 | briefcam_automation.api.http_client | HTTP GET https://rickandmortyapi.com/api/episode?page=3 -> 200 (43 ms)
+2026-12-15T13:44:16.990Z | INFO     | dc7040d69131 | briefcam_automation.api.rick_and_morty_client | Fetched 51 episodes across 3 pages
+2026-12-15T13:44:16.991Z | INFO     | dc7040d69131 | briefcam_automation.services.selection | Selected episode S04E06 'Never Ricking Morty' (13 of 51 episodes are eligible)
+2026-12-15T13:44:16.991Z | INFO     | dc7040d69131 | briefcam_automation.services.selection | Selected character ids 600 and 594
+2026-12-15T13:44:17.031Z | INFO     | dc7040d69131 | briefcam_automation.api.http_client | HTTP GET https://rickandmortyapi.com/api/character/600,594 -> 200 (38 ms)
+2026-12-15T13:44:17.032Z | INFO     | dc7040d69131 | briefcam_automation.services.character_service | Location comparison for 'Cats Fan' and 'Floaty Bloody Man': DIFFERENT
+2026-12-15T13:44:17.032Z | INFO     | dc7040d69131 | briefcam_automation.services.introductions | Wrote introductions to PROJECT_ROOT/artifacts/characters_introduction.txt

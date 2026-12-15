@@ -1,0 +1,42 @@
+2026-12-15T13:44:08.661Z | INFO     | 87a0a28f080b | briefcam_automation.logging_config | Logging configured: level=DEBUG execution_id=87a0a28f080b file=PROJECT_ROOT/artifacts/logs/execution_20261215T134408Z.log
+2026-12-15T13:44:08.661Z | INFO     | 87a0a28f080b | tests.conftest | Framework initialized for environment 'dev'
+2026-12-15T13:44:08.746Z | INFO     | 87a0a28f080b | briefcam_automation.api.http_client | HTTP GET https://rickandmortyapi.com/api/character/1 -> 200 (79 ms)
+2026-12-15T13:44:08.856Z | INFO     | 87a0a28f080b | briefcam_automation.api.http_client | HTTP GET https://rickandmortyapi.com/api/character/999999 -> 404 (102 ms)
+2026-12-15T13:44:08.960Z | INFO     | 87a0a28f080b | briefcam_automation.api.http_client | HTTP GET https://rickandmortyapi.com/api/character/2,1 -> 200 (101 ms)
+2026-12-15T13:44:09.060Z | INFO     | 87a0a28f080b | briefcam_automation.api.http_client | HTTP GET https://rickandmortyapi.com/api/episode?page=1 -> 200 (98 ms)
+2026-12-15T13:44:09.090Z | INFO     | 87a0a28f080b | briefcam_automation.api.http_client | HTTP GET https://rickandmortyapi.com/api/episode?page=2 -> 200 (26 ms)
+2026-12-15T13:44:09.123Z | INFO     | 87a0a28f080b | briefcam_automation.api.http_client | HTTP GET https://rickandmortyapi.com/api/episode?page=3 -> 200 (32 ms)
+2026-12-15T13:44:09.123Z | INFO     | 87a0a28f080b | briefcam_automation.api.rick_and_morty_client | Fetched 51 episodes across 3 pages
+2026-12-15T13:44:09.681Z | INFO     | 87a0a28f080b | briefcam_automation.ui.browser_factory | Started Chrome 158.0.8127.109 (headless=False)
+2026-12-15T13:44:09.803Z | INFO     | 87a0a28f080b | briefcam_automation.utils.screenshots | Screenshot saved: /private/var/folders/28/j55q3tj97pq8n3qrm565rx4m0000gn/T/pytest-of-USER/pytest-39/test_browser_renders_local_pag0/smoke.png
+2026-12-15T13:44:09.877Z | INFO     | 87a0a28f080b | tests.conftest | Browser closed
+2026-12-15T13:44:10.334Z | INFO     | 87a0a28f080b | briefcam_automation.ui.browser_factory | Started Chrome 158.0.8127.109 (headless=False)
+2026-12-15T13:44:10.335Z | INFO     | 87a0a28f080b | tests.conftest | Random seed: 901181433
+2026-12-15T13:44:10.376Z | INFO     | 87a0a28f080b | briefcam_automation.api.http_client | HTTP GET https://rickandmortyapi.com/api/episode?page=1 -> 200 (40 ms)
+2026-12-15T13:44:10.410Z | INFO     | 87a0a28f080b | briefcam_automation.api.http_client | HTTP GET https://rickandmortyapi.com/api/episode?page=2 -> 200 (31 ms)
+2026-12-15T13:44:10.438Z | INFO     | 87a0a28f080b | briefcam_automation.api.http_client | HTTP GET https://rickandmortyapi.com/api/episode?page=3 -> 200 (26 ms)
+2026-12-15T13:44:10.438Z | INFO     | 87a0a28f080b | briefcam_automation.api.rick_and_morty_client | Fetched 51 episodes across 3 pages
+2026-12-15T13:44:10.440Z | INFO     | 87a0a28f080b | briefcam_automation.services.selection | Selected episode S05E02 'Mortyplicity' (13 of 51 episodes are eligible)
+2026-12-15T13:44:10.440Z | INFO     | 87a0a28f080b | briefcam_automation.services.selection | Selected character ids 2 and 696
+2026-12-15T13:44:10.590Z | INFO     | 87a0a28f080b | briefcam_automation.api.http_client | HTTP GET https://rickandmortyapi.com/api/character/2,696 -> 200 (149 ms)
+2026-12-15T13:44:10.591Z | INFO     | 87a0a28f080b | briefcam_automation.services.character_service | Location comparison for 'Morty Smith' and 'Glockenspiel Morty': DIFFERENT
+2026-12-15T13:44:10.591Z | INFO     | 87a0a28f080b | briefcam_automation.ui.pages.character_image_page | Opening image https://rickandmortyapi.com/api/character/avatar/2.jpeg
+2026-12-15T13:44:10.792Z | INFO     | 87a0a28f080b | briefcam_automation.utils.screenshots | Element screenshot saved: PROJECT_ROOT/artifacts/screenshots/Morty_Smith-2-20261215T134410Z.png
+2026-12-15T13:44:10.864Z | INFO     | 87a0a28f080b | tests.conftest | Browser closed
+2026-12-15T13:44:11.304Z | INFO     | 87a0a28f080b | briefcam_automation.ui.browser_factory | Started Chrome 158.0.8127.109 (headless=False)
+2026-12-15T13:44:11.305Z | INFO     | 87a0a28f080b | briefcam_automation.ui.pages.character_image_page | Opening image data:text/html,<img style='width:80px;height:80px' src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=='>
+2026-12-15T13:44:11.410Z | INFO     | 87a0a28f080b | tests.conftest | Browser closed
+2026-12-15T13:44:11.813Z | INFO     | 87a0a28f080b | briefcam_automation.ui.browser_factory | Started Chrome 158.0.8127.109 (headless=False)
+2026-12-15T13:44:11.815Z | INFO     | 87a0a28f080b | briefcam_automation.ui.pages.character_image_page | Opening image data:text/html,<img style='width:80px;height:80px' src='data:image/png;base64,AAAA'>
+2026-12-15T13:44:13.413Z | WARNING  | 87a0a28f080b | briefcam_automation.ui.pages.character_image_page | Image did not load within the wait timeout
+2026-12-15T13:44:13.499Z | INFO     | 87a0a28f080b | tests.conftest | Browser closed
+2026-12-15T13:44:13.869Z | INFO     | 87a0a28f080b | briefcam_automation.ui.browser_factory | Started Chrome 158.0.8127.109 (headless=False)
+2026-12-15T13:44:13.870Z | INFO     | 87a0a28f080b | briefcam_automation.ui.pages.character_image_page | Opening image data:text/html,<h1>no image here</h1>
+2026-12-15T13:44:15.412Z | WARNING  | 87a0a28f080b | briefcam_automation.ui.pages.character_image_page | Image did not load within the wait timeout
+2026-12-15T13:44:15.487Z | INFO     | 87a0a28f080b | tests.conftest | Browser closed
+2026-12-15T13:44:15.912Z | INFO     | 87a0a28f080b | briefcam_automation.ui.browser_factory | Started Chrome 158.0.8127.109 (headless=False)
+2026-12-15T13:44:15.913Z | INFO     | 87a0a28f080b | briefcam_automation.ui.pages.character_image_page | Opening image data:text/html,<img style='width:80px;height:80px' src='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg=='>
+2026-12-15T13:44:16.022Z | INFO     | 87a0a28f080b | briefcam_automation.utils.screenshots | Element screenshot saved: /private/var/folders/28/j55q3tj97pq8n3qrm565rx4m0000gn/T/pytest-of-USER/pytest-39/test_element_screenshot_is_a_p0/shots/image.png
+2026-12-15T13:44:16.095Z | INFO     | 87a0a28f080b | tests.conftest | Browser closed
+2026-12-15T13:44:16.107Z | INFO     | 87a0a28f080b | tools.cleanup.deletion | Simulated deletion: /rg/briefcam-auto-expired-1
+2026-12-15T13:44:16.107Z | WARNING  | 87a0a28f080b | tools.cleanup.deletion | Simulated deletion refused (locked): /rg/briefcam-auto-locked

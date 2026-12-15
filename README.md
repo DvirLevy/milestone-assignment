@@ -3,7 +3,7 @@
 Automation solution for the BriefCam RMS home assignment: a Python framework (API client, Selenium
 UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 
-> **Status: Tasks 1-8 implemented; final verification and sample artifacts pending.** Tasks are built one at a time. This README documents only what exists. See
+> **Status: Tasks 1-8 implemented; final verification complete; sample artifacts included.** Tasks are built one at a time. This README documents only what exists. See
 > [Implementation status](#implementation-status).
 
 ## Implementation status
@@ -186,8 +186,8 @@ pytest tests/unit/test_config.py::test_defaults_match_the_assignment
 Every run writes to `artifacts/`: `reports/junit.xml`, `reports/report.html`,
 `reports/coverage/{html,coverage.xml}`, `logs/execution_<UTC>.log`, `screenshots/` (on UI failures).
 `artifacts/` is git-ignored. The copy in the submission is **one real run, generated on 2026-12-15**
-(macOS arm64, native, not the Docker or CI run) and added with `git add -f artifacts`:
-`python -m pytest` (281 passed, 0 failed, 98% coverage; JUnit, HTML and coverage reports, execution
+(macOS arm64, native, not the Docker or CI run) and force-added (`git add -f`; the coverage reports under `artifacts/reports/coverage` are not included):
+`python -m pytest` (281 passed, 0 failed, 98% coverage; JUnit and HTML reports, execution
 logs, one UI element screenshot) followed by `python -m briefcam_automation.main --env test --seed 42`
 (`characters_introduction.txt`). The files are generator output with two changes: the coverage data
 file and the coverage HTML's own `.gitignore` were removed so the report can be added, and local

@@ -1,0 +1,4 @@
+Hi, I'm Cats Fan. I'm an Alien (alive) and you can find me at Story Train. My picture: https://rickandmortyapi.com/api/character/avatar/600.jpeg
+Hi, I'm Floaty Bloody Man. I'm a Human (dead) and you can find me at Tickets Please Guy Nightmare. My picture: https://rickandmortyapi.com/api/character/avatar/594.jpeg
+
+Cats Fan and Floaty Bloody Man are in DIFFERENT locations: Story Train vs Tickets Please Guy Nightmare.
