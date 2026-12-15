@@ -14,6 +14,7 @@ from briefcam_automation.models.character import Character
 from briefcam_automation.services.character_service import CharacterService
 from briefcam_automation.ui.pages.character_image_page import CharacterImagePage
 from briefcam_automation.utils.screenshots import character_screenshot_path
+from briefcam_automation.utils.steps import step, verify
 
 AVATAR_URL_PATTERN = re.compile(r"/avatar/\d+\.(jpe?g|png)$")
 SCREENSHOT_NAME_PATTERN = re.compile(r"^[A-Za-z0-9_]+-\d+-\d{8}T\d{6}Z\.png$")
@@ -34,24 +35,52 @@ def selected_character(
 def test_selected_character_image_is_displayed_loaded_and_captured(
     driver: WebDriver, settings: Settings, selected_character: Character
 ) -> None:
+    """A random character's picture opens in the browser, really loads, and is photographed."""
     page = CharacterImagePage(driver, settings.explicit_wait_timeout)
     image_url = str(selected_character.image)
 
-    page.open(image_url)
-    state = page.wait_until_loaded()
+    with step(f"Open the picture of {selected_character.name} in the browser"):
+        page.open(image_url)
 
-    assert state is not None, f"image did not load within timeout; state: {page.state()}"
-    assert state.displayed, state.describe()
-    assert state.complete, state.describe()
-    assert state.natural_width > 0, state.describe()
-    assert state.natural_height > 0, state.describe()
-    assert driver.current_url == image_url
-    assert AVATAR_URL_PATTERN.search(state.src), state.describe()
+    with step("Wait for the picture to finish loading"):
+        state = page.wait_until_loaded()
+        verify(
+            "The picture loaded within the time limit",
+            state is not None,
+            actual=page.state() if state is None else "loaded",
+        )
+        assert state is not None
 
-    path = character_screenshot_path(
-        settings.screenshots_dir, selected_character.name, selected_character.id, datetime.now(UTC)
-    )
-    saved = page.save_screenshot(path)
+    with step("Check that the user really sees the picture"):
+        verify("The picture is visible on the page", state.displayed, actual=state.describe())
+        verify("The browser finished loading it", state.complete, actual=state.describe())
+        verify(
+            "It is a real image, not an empty or broken one",
+            state.natural_width > 0 and state.natural_height > 0,
+            actual=f"{state.natural_width}x{state.natural_height} pixels",
+        )
+        verify(
+            "The browser is on the picture's address",
+            driver.current_url == image_url,
+            actual=driver.current_url,
+        )
+        verify(
+            "The picture comes from the character avatar folder",
+            bool(AVATAR_URL_PATTERN.search(state.src)),
+            actual=state.src,
+        )
 
-    assert SCREENSHOT_NAME_PATTERN.match(saved.name), saved.name
-    assert saved.read_bytes().startswith(PNG_SIGNATURE)
+    with step("Take a screenshot of the picture and save it"):
+        path = character_screenshot_path(
+            settings.screenshots_dir,
+            selected_character.name,
+            selected_character.id,
+            datetime.now(UTC),
+        )
+        saved = page.save_screenshot(path)
+        verify(
+            "The file name has the character name and a timestamp",
+            bool(SCREENSHOT_NAME_PATTERN.match(saved.name)),
+            actual=saved.name,
+        )
+        verify("The saved file is a valid PNG image", saved.read_bytes().startswith(PNG_SIGNATURE))

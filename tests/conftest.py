@@ -14,12 +14,28 @@ from briefcam_automation.config import Settings, load_settings
 from briefcam_automation.logging_config import configure_logging, install_process_logging_policy
 from briefcam_automation.ui.browser_factory import BrowserFactory
 from briefcam_automation.utils.screenshots import failure_screenshot_path, save_screenshot
+from briefcam_automation.utils.steps import (
+    StepRecorder,
+    render_html,
+    start_recording,
+    stop_recording,
+)
 
 logger = logging.getLogger(__name__)
 
 TESTS_DIR = Path(__file__).parent
 TEST_LAYERS = ("unit", "api", "ui")
 PHASE_REPORT_KEY = pytest.StashKey[dict[str, pytest.TestReport]]()
+STEPS_KEY = pytest.StashKey[StepRecorder]()
+STEPS_STYLE = (
+    "<style>"
+    ".scenario ol,.scenario ul{margin:.3em 0;padding-left:1.4em}"
+    ".scenario li{margin:.15em 0;list-style:none;color:#222}"
+    ".step.passed>span,.check.passed{color:#2e7d32}"
+    ".step.failed>span,.check.failed,.step-error{color:#c62828}"
+    ".checks{font-size:.95em}.scenario em{color:#555}"
+    "</style>"
+)
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -49,7 +65,43 @@ def pytest_runtest_makereport(
     """Store each phase report so fixtures can detect failures during teardown."""
     report = yield
     item.stash.setdefault(PHASE_REPORT_KEY, {})[report.when] = report
+    if report.when == "call":
+        recorder = item.stash.get(STEPS_KEY, None)
+        summary = _first_line(getattr(item, "function", None))
+        steps = recorder.steps if recorder else []
+        report.scenario_html = render_html(summary, steps) if (summary or steps) else ""
     return report
+
+
+def pytest_html_results_table_header(cells: list[str]) -> None:
+    """Add a plain-language column after the technical test id."""
+    cells.insert(2, "<th>What the test does, step by step</th>")
+
+
+def pytest_html_results_table_row(report: pytest.TestReport, cells: list[str]) -> None:
+    """Fill the column with the scenario recorded by the ``step`` helper."""
+    html_block = getattr(report, "scenario_html", "")
+    cells.insert(2, f"<td>{STEPS_STYLE + html_block if html_block else ''}</td>")
+
+
+def pytest_html_report_title(report: object) -> None:
+    """Give the report a readable title."""
+    report.title = "BriefCam automation: test report"  # type: ignore[attr-defined]
+
+
+@pytest.fixture(autouse=True)
+def _record_steps(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Record the plain-language steps of every test so the report can show them."""
+    request.node.stash[STEPS_KEY] = start_recording()
+    try:
+        yield
+    finally:
+        stop_recording()
+
+
+def _first_line(function: object) -> str:
+    doc = getattr(function, "__doc__", None) or ""
+    return doc.strip().splitlines()[0].strip() if doc.strip() else ""
 
 
 @pytest.fixture(scope="session")

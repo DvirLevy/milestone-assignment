@@ -8,13 +8,27 @@ from pathlib import Path
 from selenium.webdriver.remote.webdriver import WebDriver
 
 from briefcam_automation.utils.screenshots import save_screenshot
+from briefcam_automation.utils.steps import step, verify
 
 PAGE = "data:text/html,<title>framework-smoke</title><h1 id='h'>ok</h1>"
 
 
 def test_browser_renders_local_page_and_saves_screenshot(driver: WebDriver, tmp_path: Path) -> None:
-    driver.get(PAGE)
+    """Smoke test: the browser starts, shows a simple page and can take a screenshot."""
+    with step("Start the browser and open a simple local page"):
+        driver.get(PAGE)
 
-    assert driver.title == "framework-smoke"
-    shot = save_screenshot(driver, tmp_path / "smoke.png")
-    assert shot.stat().st_size > 0
+    with step("Check the page opened"):
+        verify(
+            "The page title is 'framework-smoke'",
+            driver.title == "framework-smoke",
+            actual=driver.title,
+        )
+
+    with step("Take a screenshot of the whole page"):
+        shot = save_screenshot(driver, tmp_path / "smoke.png")
+        verify(
+            "The screenshot file is not empty",
+            shot.stat().st_size > 0,
+            actual=f"{shot.stat().st_size} bytes",
+        )

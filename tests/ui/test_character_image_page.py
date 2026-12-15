@@ -6,6 +6,7 @@ import pytest
 from selenium.webdriver.remote.webdriver import WebDriver
 
 from briefcam_automation.ui.pages.character_image_page import CharacterImagePage
+from briefcam_automation.utils.steps import step, verify
 
 SHORT_TIMEOUT = 1.5
 PNG_1X1 = (
@@ -26,40 +27,65 @@ def page(driver: WebDriver) -> CharacterImagePage:
 
 
 def test_valid_image_is_reported_as_loaded(page: CharacterImagePage) -> None:
-    page.open(VALID_PAGE)
+    """A page with a good picture is reported as loaded."""
+    with step("Open a page that contains a valid picture"):
+        page.open(VALID_PAGE)
 
-    state = page.wait_until_loaded()
+    with step("Wait for the picture to load"):
+        state = page.wait_until_loaded()
+        verify("The picture is reported as loaded", state is not None)
+        assert state is not None
 
-    assert state is not None, "valid image should load"
-    assert state.displayed
-    assert state.complete
-    assert state.natural_width == 1
+    with step("Check what the user sees"):
+        verify("The picture is visible", state.displayed)
+        verify("The browser finished loading it", state.complete)
+        verify(
+            "The picture has real content (width 1 pixel)",
+            state.natural_width == 1,
+            actual=state.natural_width,
+        )
 
 
 def test_broken_image_is_displayed_but_not_loaded(page: CharacterImagePage) -> None:
-    page.open(BROKEN_PAGE)
+    """A broken picture takes up space on the page but is NOT reported as loaded."""
+    with step("Open a page whose picture file is corrupted"):
+        page.open(BROKEN_PAGE)
 
-    assert page.wait_until_loaded() is None
+    with step("Wait for the picture to load"):
+        verify("The picture never finishes loading successfully", page.wait_until_loaded() is None)
 
-    state = page.state()
-    assert state is not None
-    assert state.displayed, "a broken image still occupies space, so visibility alone is not enough"
-    assert state.complete
-    assert state.natural_width == 0
-    assert not state.loaded
+    with step("Check how the broken picture looks to the user"):
+        state = page.state()
+        assert state is not None
+        verify(
+            "It still occupies space, so visibility alone cannot prove it loaded",
+            state.displayed,
+        )
+        verify("The browser stopped trying", state.complete)
+        verify(
+            "It has no real content (width 0)", state.natural_width == 0, actual=state.natural_width
+        )
+        verify("It is not counted as loaded", not state.loaded)
 
 
 def test_page_without_image_has_no_state_and_never_loads(page: CharacterImagePage) -> None:
-    page.open(NO_IMAGE_PAGE)
+    """A page with no picture at all is handled calmly: nothing to report, nothing loads."""
+    with step("Open a page that has text but no picture"):
+        page.open(NO_IMAGE_PAGE)
 
-    assert page.state() is None
-    assert page.wait_until_loaded() is None
+    with step("Look for a picture"):
+        verify("No picture is found on the page", page.state() is None)
+        verify("Waiting for a picture ends with 'not loaded'", page.wait_until_loaded() is None)
 
 
 def test_element_screenshot_is_a_png_file(page: CharacterImagePage, tmp_path: Path) -> None:
-    page.open(VALID_PAGE)
-    assert page.wait_until_loaded() is not None
+    """A screenshot of just the picture is saved as a real PNG file."""
+    with step("Open a page that contains a valid picture"):
+        page.open(VALID_PAGE)
+        verify("The picture loaded", page.wait_until_loaded() is not None)
 
-    saved = page.save_screenshot(tmp_path / "shots" / "image.png")
+    with step("Take a screenshot of the picture and save it"):
+        saved = page.save_screenshot(tmp_path / "shots" / "image.png")
 
-    assert saved.read_bytes().startswith(PNG_SIGNATURE)
+    with step("Check the saved file"):
+        verify("The file is a valid PNG image", saved.read_bytes().startswith(PNG_SIGNATURE))
