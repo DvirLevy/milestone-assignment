@@ -1,5 +1,6 @@
 """Fixtures for unit tests: payload/model factories and a mocked-HTTP API client."""
 
+import os
 import random
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -8,6 +9,7 @@ import pytest
 
 from briefcam_automation.api.http_client import HttpClient, build_retry
 from briefcam_automation.api.rick_and_morty_client import RickAndMortyClient
+from briefcam_automation.config import ENV_PREFIX
 from briefcam_automation.models.character import Character
 from briefcam_automation.models.episode import Episode
 
@@ -17,6 +19,13 @@ CharacterPayloadFactory = Callable[..., dict[str, Any]]
 CharacterFactory = Callable[..., Character]
 EpisodePayloadFactory = Callable[..., dict[str, Any]]
 EpisodeFactory = Callable[..., Episode]
+
+
+@pytest.fixture(autouse=True)
+def _clean_automation_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep unit tests hermetic: ignore AUTOMATION_* variables set by the host or container."""
+    for name in [name for name in os.environ if name.startswith(ENV_PREFIX)]:
+        monkeypatch.delenv(name)
 
 
 @pytest.fixture
