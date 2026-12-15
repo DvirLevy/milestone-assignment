@@ -177,7 +177,7 @@ Task 8 is a written analysis. No monitoring, metrics store or alerting exists.
 | README sections | `README.md` | Verified (read). Architecture diagram written in Mermaid and **not rendered or checked** |
 | Distinguish implemented, validated, simulated and proposed | README status table, "Incomplete tasks" | Verified (read) |
 | Real generated artifacts (reports, screenshots, logs, introductions) | `artifacts/` holds one curated real run (281 passed). Local paths replaced by placeholders, see README | Present on disk and checked (XML and HTML parse, gate passes on it). Not yet added to git (`git add -f artifacts`) |
-| No AI transcripts in the submission | None in the repository | Verified (read) |
+| AI transcripts: the brief says not to include them | **Overridden at the repository owner's explicit request:** `docs/transcription.md` is a script-generated export of the conversation (user messages, Claude's replies, questions and answers; no tool output or reasoning; paths and email redacted). The assignment PDF itself allows AI tools and asks for no transcript | Generated from the session log and scanned for personal paths and secrets. The owner should read it once before submitting |
 
 ## Not done or not verified, in one place
 
