@@ -189,9 +189,12 @@ Every run writes to `artifacts/`: `reports/junit.xml`, `reports/report.html`,
 (macOS arm64, native, not the Docker or CI run) and added with `git add -f artifacts`:
 `python -m pytest` (281 passed, 0 failed, 98% coverage; JUnit, HTML and coverage reports, execution
 logs, one UI element screenshot) followed by `python -m briefcam_automation.main --env test --seed 42`
-(`characters_introduction.txt`). The files are unedited generator output; the coverage data file and
-the coverage HTML's own `.gitignore` were removed so the report can be added. The reports and logs
-contain absolute paths from the machine that produced them.
+(`characters_introduction.txt`). The files are generator output with two changes: the coverage data
+file and the coverage HTML's own `.gitignore` were removed so the report can be added, and local
+paths were replaced by plain-text placeholders in `report.html`, `coverage.xml` and the two logs
+(`PROJECT_ROOT` for the repository, `PYTHON_ROOT` for the Python installation, `HOME` for the home
+directory, `pytest-of-USER` for pytest's temporary directory). Nothing else was edited, and the
+JUnit report, the screenshot and the introductions file are byte-for-byte what the run produced.
 
 Lint and format: `ruff check .` and `ruff format --check .`.
 

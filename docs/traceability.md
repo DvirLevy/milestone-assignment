@@ -16,6 +16,22 @@ Maps every requirement of the assignment to the code that implements it and to t
 281 tests collected and passed in 8.9 s with 98% coverage (unit 271, API 4, UI 6). Cleanup CLI on `examples/azure_resources.json`:
 dry run exit 0, `--execute` exit 1 (one simulated deletion refused because the resource is locked).
 
+**Final verification (2026-12-15, after the rows below were written).** These re-runs upgrade the matching "verified earlier" rows to fresh results:
+
+| Check | Result |
+|---|---|
+| Docker image rebuilt (linux/amd64, emulated on Apple Silicon) | Build exit 0, about 308 MB, non-root user, revision label set |
+| Full suite in the container, host user, mounted artifacts directory | 281 passed in 18.6 s, exit 0, host files owned by the host user |
+| `main --seed 42` in the container | Exit 0, `characters_introduction.txt` written to the mount, result `DIFFERENT` |
+| Cleanup dry run in the container | Exit 0, 10 inspected, 3 candidates |
+| Quality gate on the container's JUnit report | PASS, exit 0 (281 collected, 281 passed, 100%) |
+| `terraform fmt -check`, `init -backend=false`, `validate` (pinned 1.17.3 image, on a scratch copy) | All exit 0, lock file unchanged |
+| `actionlint` 1.7.7 on the workflow | Exit 0, no findings |
+| Secrets scan (key, token and password patterns, state, tfvars and key files) | No secrets. Only the redaction code and its test data matched. `.env.dev` and `.env.test` contain non-secret values only |
+
+Still not done: running the workflow on GitHub, a native amd64 Docker run, `terraform plan` or `apply`, cleanup exit code 3 outside a mock,
+and rendering the Mermaid diagram. The failing-gate and cancellation paths were verified by the earlier local replay, not re-run here.
+
 ---
 
 ## Task 1: API interaction and data modelling
@@ -148,7 +164,7 @@ Task 8 is a written analysis. No monitoring, metrics store or alerting exists.
 | No credentials committed | Secrets are never read from files. Only `.env.dev` and `.env.test` are committed | **Still to check before submission:** a scan of the final tree |
 | README sections | `README.md` | Verified (read). Architecture diagram written in Mermaid and **not rendered or checked** |
 | Distinguish implemented, validated, simulated and proposed | README status table, "Incomplete tasks" | Verified (read) |
-| Real generated artifacts committed (reports, screenshots, logs, introductions) | `artifacts/` is gitignored and holds working-tree output | **Not done yet.** One curated run still has to be selected and force-added |
+| Real generated artifacts (reports, screenshots, logs, introductions) | `artifacts/` holds one curated real run (281 passed). Local paths replaced by placeholders, see README | Present on disk and checked (XML and HTML parse, gate passes on it). Not yet added to git (`git add -f artifacts`) |
 | No AI transcripts in the submission | None in the repository | Verified (read) |
 
 ## Not done or not verified, in one place
@@ -158,5 +174,4 @@ Task 8 is a written analysis. No monitoring, metrics store or alerting exists.
 3. `terraform plan` and `apply`, any Azure resource (not done, by design).
 4. Cleanup CLI exit code 3 (mock only).
 5. Mermaid diagram rendering.
-6. Curated sample artifacts and the final secrets scan.
-7. Re-running Docker, Terraform and container tests as part of the final verification.
+6. Adding the curated `artifacts/` run to git (`git add -f artifacts`), which is a decision for the repository owner.
