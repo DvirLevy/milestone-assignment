@@ -1,0 +1,70 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "briefcam-automation"
+version = "0.1.0"
+description = "End-to-end automation for the BriefCam RMS home assignment"
+requires-python = ">=3.12,<3.13"
+# Dependencies are managed in requirements.txt / requirements-dev.txt (single source of truth).
+dependencies = []
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+# Repository root on sys.path so operational tooling under tools/ is importable by tests.
+pythonpath = ["."]
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--strict-config",
+    "--import-mode=importlib",
+    "--junitxml=artifacts/reports/junit.xml",
+    "--html=artifacts/reports/report.html",
+    "--self-contained-html",
+    "--cov",
+    "--cov-report=term",
+    "--cov-report=html",
+    "--cov-report=xml",
+]
+markers = [
+    "unit: fast isolated tests with no network or browser",
+    "api: API integration tests against the real Rick and Morty API",
+    "ui: Selenium UI tests (Chrome)",
+]
+junit_family = "xunit2"
+xfail_strict = true
+log_level = "INFO"
+log_format = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
+log_date_format = "%Y-%m-%dT%H:%M:%SZ"
+
+[tool.coverage.run]
+source = ["briefcam_automation"]
+branch = true
+data_file = "artifacts/reports/coverage/.coverage"
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+
+[tool.coverage.html]
+directory = "artifacts/reports/coverage/html"
+
+[tool.coverage.xml]
+output = "artifacts/reports/coverage/coverage.xml"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "PT", "RUF", "ANN"]
+ignore = ["ANN401"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["briefcam_automation"]

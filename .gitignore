@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Generated artifacts (a curated sample run is force-added for the submission)
+artifacts/
+
+# Sensitive / local environment files (.env.dev and .env.test are committed, no secrets)
+.env
+.env.*.local
+*.tfvars
+!*.example.tfvars
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl.bak
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Internal planning, not part of the submission
+docs/spec/
+docs/Senior Automation & DevOps Infrastructure Engineer.docx.pdf

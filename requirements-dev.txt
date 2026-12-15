@@ -1,0 +1,5 @@
+-r requirements.txt
+# Development / tooling dependencies (exact pins).
+pytest-cov==7.1.0
+responses==0.26.3
+ruff==0.17.7
