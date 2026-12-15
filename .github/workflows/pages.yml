@@ -2,7 +2,8 @@ name: pages
 
 # Publishes one run's artifacts (reports, coverage, logs, screenshots, introductions) as a tabbed
 # GitHub Pages site. It runs the suite itself, so it does not depend on the automation workflow,
-# and it deploys whether the tests pass or fail.
+# and it deploys whether the tests pass or fail. After a change reaches main it then emails the
+# overview (a success or a failure message) with a link to the deployed report.
 on:
   # A change was merged (or pushed) to main.
   push:
@@ -34,6 +35,12 @@ jobs:
       (github.event.review.state == 'approved' && github.event.pull_request.base.ref == 'main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The rendered email, handed to the notify job (set only for pushes to main).
+    outputs:
+      email_kind: ${{ steps.email.outputs.kind }}
+      email_subject: ${{ steps.email.outputs.subject }}
+      email_html: ${{ steps.email.outputs.html }}
+      email_text: ${{ steps.email.outputs.text }}
     env:
       RUN_TAG: pages-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
@@ -101,6 +108,21 @@ jobs:
         with:
           path: site
 
+      # Render the success or failure email from this run's results. It only renders: sending is
+      # the notify job's business, so nothing is ever sent from a local run.
+      - name: Render the notification email
+        id: email
+        if: ${{ !cancelled() && github.event_name == 'push' }}
+        env:
+          PYTEST_EXIT_CODE: ${{ steps.tests.outputs.exit_code }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://milestone.dvir-levy.dev' }}
+        run: |
+          python -m tools.notify.build_email \
+            --artifacts artifacts \
+            --site-url "${SITE_URL}" \
+            --pytest-exit-code "${PYTEST_EXIT_CODE}" \
+            --github-output "${GITHUB_OUTPUT}"
+
       # Last, so the deploy is never blocked by it: it only makes this run red when the tests did.
       - name: Quality gate (marks this run failed after a red test run)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -132,3 +154,53 @@ jobs:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5
+
+  notify:
+    name: "Notification job"
+    needs: [build, deploy]
+    # A merged PR is a push to main too, so this covers both. It waits for a successful deploy so
+    # the link in the email never points at an older report. A red test run still sends the
+    # failure email. Approvals and manual runs do not notify.
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && needs.deploy.result == 'success' &&
+      needs.build.outputs.email_subject != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check the mail configuration
+        id: config
+        env:
+          MAIL_USERNAME: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+          NOTIFY_RECIPIENTS: ${{ vars.NOTIFY_RECIPIENTS }}
+          EMAIL_KIND: ${{ needs.build.outputs.email_kind }}
+        run: |
+          missing=""
+          [ -n "${MAIL_USERNAME}" ] || missing="${missing} secret MAIL_USERNAME"
+          [ -n "${MAIL_PASSWORD}" ] || missing="${missing} secret MAIL_PASSWORD"
+          [ -n "${NOTIFY_RECIPIENTS}" ] || missing="${missing} variable NOTIFY_RECIPIENTS"
+          if [ -n "${missing}" ]; then
+            echo "::warning title=Email not sent::Not configured:${missing}"
+            echo "configured=false" >> "${GITHUB_OUTPUT}"
+          else
+            echo "Sending the ${EMAIL_KIND} email"
+            echo "configured=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      # Pinned to the commit the v24 tag points at (the latest release), because this third-party
+      # action receives the SMTP password. Swap the SHA for @v24 to follow the tag instead.
+      - name: Send the email
+        if: ${{ steps.config.outputs.configured == 'true' }}
+        uses: dawidd6/action-send-mail@27bf7a883db6de205849f760badd38a1a3ce0dd0 # v24
+        with:
+          server_address: ${{ vars.SMTP_SERVER || 'smtp.gmail.com' }}
+          server_port: ${{ vars.SMTP_PORT || '465' }}
+          require_tls: true
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+          from: BriefCam Automation <${{ secrets.MAIL_USERNAME }}>
+          to: ${{ vars.NOTIFY_RECIPIENTS }}
+          subject: ${{ needs.build.outputs.email_subject }}
+          html_body: ${{ needs.build.outputs.email_html }}
+          body: ${{ needs.build.outputs.email_text }}

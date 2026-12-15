@@ -1,5 +1,15 @@
 # briefcam-automation
 
+> ## Latest run: [open the live report](https://milestone.dvir-levy.dev)
+>
+> [![pages workflow](https://github.com/DvirLevy/milestone-assignment/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/DvirLevy/milestone-assignment/actions/workflows/pages.yml)
+> &nbsp; [All runs](https://github.com/DvirLevy/milestone-assignment/actions/workflows/pages.yml)
+>
+> The report is redeployed after every merge to `main`, so it always shows the most recent run
+> (overview, reports, coverage, logs, screenshots, introductions). The badge shows whether that
+> run's tests passed. These links only work once GitHub Pages is enabled and the workflow has run
+> once on `main`; see [GitHub Pages](#github-pages-tabbed-artifact-site).
+
 Automation solution for the BriefCam RMS home assignment: a Python framework (API client, Selenium
 UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 
@@ -21,6 +31,7 @@ UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 | Task 6: Terraform for Azure Container Instances | Written; `fmt -check`, `init -backend=false`, `validate` pass (pinned Docker image). **Never planned, applied or deployed.** |
 | Task 7: cleanup CLI (`tools/cleanup`) | Implemented and unit-tested; run against `examples/azure_resources.json`. **Deletion is simulated only; no Azure API is ever called.** |
 | Extra: GitHub Pages site (`.github/workflows/pages.yml`, `tools/pages/`) | Site builder implemented, unit-tested (26 tests) and viewed in headless Chrome against a real run's artifacts. Workflow written and linted with actionlint. **Never run on GitHub; Pages was not enabled or deployed.** |
+| Extra: result email (Notification job, `notify` in `pages.yml`, `tools/notify/build_email.py`) | Email renderer implemented and unit-tested (22 tests); both variants viewed in headless Chrome (the failing one from a synthetic report). Job written and linted with actionlint. **Never run on GitHub; no email was ever sent and the third-party action was not executed.** |
 | Task 8: `docs/troubleshooting.md` | Written. An analysis and a proposed plan only: the metrics and the two alerts are proposals, no monitoring exists |
 
 ## Architecture
@@ -114,6 +125,7 @@ tests/{unit,api,ui}/ + conftest.py
 tools/quality_gate.py         # CI quality gate (standard library only)
 tools/cleanup/                # cli.py expiration.py resources.py deletion.py
 tools/pages/build_site.py     # builds the tabbed Pages site from artifacts/ (standard library only)
+tools/notify/build_email.py    # renders the success/failure result email (standard library only)
 examples/azure_resources.json # sample resource metadata for the cleanup CLI
 terraform/                    # main.tf variables.tf outputs.tf versions.tf .terraform.lock.hcl
 .github/workflows/{automation,pages}.yml
@@ -317,6 +329,38 @@ HTML-escaped, symlinks are never copied, and the page makes no external requests
 - **The site is public** if the repository is. Logs have secrets redacted by the framework, but
   they and the reports contain runner paths and test output.
 
+### Email notification after a merge
+
+The **Notification job** (`notify` in `pages.yml`) emails the result once a change reaches `main`, with a link to the
+deployed report (`https://milestone.dvir-levy.dev` unless the variable `SITE_URL` says otherwise).
+
+| Aspect | Behaviour |
+|---|---|
+| When | `push` to `main` only. A merged PR is a push to `main` too, so both are covered. PR approvals and manual runs do not send mail |
+| After the deploy | The job needs a **successful deploy**, so the link never points at an older report. If the deploy itself failed there is no email, only the red workflow |
+| Two emails | **Success** (green banner, subject `✅ Tests passed · BriefCam Automation · main@<sha>`) and **failure** (red banner, subject `❌ Tests failed ...`, or `⚠️ No test results ...` when the JUnit report is missing or the pytest exit code disagrees). Anything not clearly green is a failure email |
+| Content | The Overview only: verdict, totals, pass rate, coverage, up to 10 failed test names, commit, branch, trigger, run link, and a button to the full report. Styled like the report site (same palette and header, author credit). Inline CSS and tables, no images, no scripts, everything HTML-escaped |
+| Rendering | `python -m tools.notify.build_email` renders the email in the build job and hands it to `notify` through job outputs. It only renders, so nothing is sent from a local run |
+| Sending | `dawidd6/action-send-mail` v24 (the latest release at the time of writing), pinned to the commit of its tag because it receives the SMTP password. `require_tls: true` so the password is never sent over an unencrypted connection |
+
+**Configure in the repository (Settings, Secrets and variables, Actions), none of it done:**
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `MAIL_USERNAME` | secret | SMTP user, also used as the sender address |
+| `MAIL_PASSWORD` | secret | SMTP password (for Gmail an app password, not the account password) |
+| `NOTIFY_RECIPIENTS` | variable | Comma-separated recipients |
+| `SMTP_SERVER`, `SMTP_PORT` | variables, optional | Default `smtp.gmail.com` and `465`, which is an assumption about the mail provider |
+| `SITE_URL` | variable, optional | Defaults to `https://milestone.dvir-levy.dev` |
+
+If a required secret or variable is missing, the job logs a warning and sends nothing instead of failing.
+The custom domain itself is set in Settings, Pages (a workflow cannot set it).
+
+**Caveats:** never run on GitHub. The renderer and the job outputs hand-off are tested; the actual
+send is not. The action's inputs were checked against its v24 `action.yml`, which is all that was done with it. The mail
+provider may reject the login or mark the message as spam. The suite runs twice on a push to
+`main` (here and in `automation.yml`).
+
 ### Cleanup and its limits
 
 Cleanup runs on success, failure and cancellation (`if: always()`), and only touches names derived
@@ -488,6 +532,7 @@ All eight assignment tasks have an implementation. These items are **not** done 
 | Container registry push and artifact persistence in Azure | Proposed only, not in the workflow or Terraform |
 | Cleanup CLI exit code 3 | Only reachable through a mocked unexpected failure |
 | GitHub Pages workflow (`pages.yml`): enabling Pages, a real deploy, the approved-PR trigger against the `github-pages` environment rules | Not done or tested. Only the site builder was run, locally |
+| Result email (Notification job): no email was ever sent; the SMTP login, the third-party action, delivery and the report link in a real inbox are untested. Only the renderer was run locally | Not done or tested |
 | Monitoring, metrics and alerts from `docs/troubleshooting.md` | Proposals only. Nothing collects or evaluates them |
 
 ## Future improvements

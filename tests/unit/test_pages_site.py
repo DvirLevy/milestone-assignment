@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from tools.pages import build_site as site
-from tools.pages.build_site import RunInfo, build_site, build_tabs, main
+from tools.pages.build_site import RunInfo, Tab, build_site, build_tabs, main, render_page
 
 NOW = datetime(2026, 12, 15, 12, 0, 0, tzinfo=UTC)
 TAB_IDS = ["overview", "reports", "coverage", "logs", "screenshots", "introductions"]
@@ -124,6 +124,21 @@ def test_reports_tab_falls_back_to_the_pytest_html_report_without_case_records(
 
     assert 'src="artifacts/reports/report.html"' in body
     assert "subtab" not in body
+
+
+def test_page_credits_the_author_in_header_and_footer() -> None:
+    page = render_page([Tab("a", "A", 1, "x")], "Title", "Sub")
+
+    assert page.count("Dvir Levy") == 2
+    assert "Developed by" in page
+    assert ">DL<" in page
+
+
+def test_page_has_an_inline_favicon_and_makes_no_external_request() -> None:
+    page = render_page([Tab("a", "A", 1, "x")], "Title", "Sub")
+
+    assert '<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,' in page
+    assert "http://" not in page.replace("http://www.w3.org", "").replace("%3A//www.w3.org", "")
 
 
 def test_newest_log_is_listed_first_and_open(artifacts: Path) -> None:
