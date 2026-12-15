@@ -185,7 +185,13 @@ pytest tests/unit/test_config.py::test_defaults_match_the_assignment
 
 Every run writes to `artifacts/`: `reports/junit.xml`, `reports/report.html`,
 `reports/coverage/{html,coverage.xml}`, `logs/execution_<UTC>.log`, `screenshots/` (on UI failures).
-`artifacts/` is git-ignored; a curated sample run is added for the submission at the end.
+`artifacts/` is git-ignored. The copy in the submission is **one real run, generated on 2026-12-15**
+(macOS arm64, native, not the Docker or CI run) and added with `git add -f artifacts`:
+`python -m pytest` (281 passed, 0 failed, 98% coverage; JUnit, HTML and coverage reports, execution
+logs, one UI element screenshot) followed by `python -m briefcam_automation.main --env test --seed 42`
+(`characters_introduction.txt`). The files are unedited generator output; the coverage data file and
+the coverage HTML's own `.gitignore` were removed so the report can be added. The reports and logs
+contain absolute paths from the machine that produced them.
 
 Lint and format: `ruff check .` and `ruff format --check .`.
 
