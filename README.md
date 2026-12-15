@@ -3,7 +3,7 @@
 Automation solution for the BriefCam RMS home assignment: a Python framework (API client, Selenium
 UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 
-> **Status: Tasks 1-7 implemented; Task 8 (troubleshooting document) is not started.** Tasks are built one at a time. This README documents only what exists. See
+> **Status: Tasks 1-8 implemented; final verification and sample artifacts pending.** Tasks are built one at a time. This README documents only what exists. See
 > [Implementation status](#implementation-status).
 
 ## Implementation status
@@ -20,7 +20,7 @@ UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 | Task 5: GitHub Actions workflow | Written and linted with actionlint; its steps were replayed locally with the same docker/gate commands. **Not yet run on GitHub.** |
 | Task 6: Terraform for Azure Container Instances | Written; `fmt -check`, `init -backend=false`, `validate` pass (pinned Docker image). **Never planned, applied or deployed.** |
 | Task 7: cleanup CLI (`tools/cleanup`) | Implemented and unit-tested; run against `examples/azure_resources.json`. **Deletion is simulated only; no Azure API is ever called.** |
-| Task 8: `docs/troubleshooting.md` | Not started |
+| Task 8: `docs/troubleshooting.md` | Written. An analysis and a proposed plan only: the metrics and the two alerts are proposals, no monitoring exists |
 
 ## Architecture
 
@@ -51,6 +51,51 @@ UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 - **Browser** instances are created per test by `BrowserFactory` and always quit in fixture teardown.
 - **Config** is one validated, immutable `Settings` object; invalid values fail at startup.
 
+### System overview
+
+Solid boxes exist and were exercised locally. Dashed boxes are **proposed**, not built.
+
+```mermaid
+flowchart LR
+    dev["Developer push, PR or manual run"] --> gha
+
+    subgraph gha["GitHub Actions (written and linted, not yet run on GitHub)"]
+        direction TB
+        v["validate: ruff check and format"] --> b["build image: tags sha and run id"]
+        t["terraform: fmt, init -backend=false, validate"]
+        b --> r["run tests in container"]
+        r --> g["quality gate: tools/quality_gate.py"]
+        g --> u["upload artifacts (always)"]
+        u --> c["cleanup container and image (always)"]
+    end
+
+    r --> img["Docker image: Python, pinned Chrome and driver, uid 1000"]
+    img --> app["briefcam_automation: API client, services, Selenium page object"]
+    app --> api[("rickandmortyapi.com")]
+    app --> art["artifacts: JUnit, HTML, coverage, logs, screenshots, introductions"]
+    art --> g
+
+    subgraph az["Azure (Terraform validated only, never applied)"]
+        direction TB
+        tf["terraform: resource group, ACI, tags"]
+        res[("examples/azure_resources.json")]
+        cli["tools/cleanup CLI: dry-run default, simulated deletion"]
+        res --> cli
+    end
+
+    tf -. "same metadata contract" .- cli
+    img -. "proposed: registry push" .-> tf
+    art -. "proposed: persist artifacts" .-> store[("Azure Files or Blob")]
+    tf -. "proposed: remote state" .-> st[("Azure Storage backend")]
+    style store stroke-dasharray: 5 5
+    style st stroke-dasharray: 5 5
+```
+
+Data flow for one run: the application selects an eligible episode, retrieves two characters, writes
+`characters_introduction.txt`, and the Selenium test opens one character's image URL, checks that it
+is really loaded and saves an element screenshot. Pytest writes the JUnit, HTML and coverage reports.
+The quality gate reads only the JUnit report and pytest's exit code.
+
 ## Project structure
 
 ```text
@@ -74,7 +119,7 @@ Dockerfile  .dockerignore
 pyproject.toml  requirements.txt  requirements-dev.txt  .python-version
 ```
 
-`docs/troubleshooting.md` (Task 8) is created when that task is implemented.
+`docs/troubleshooting.md` holds the flaky-pipeline analysis (Task 8).
 
 ## Technology stack
 
@@ -373,6 +418,33 @@ the per-resource simulated result. Logs go to stderr and the execution log; the 
 
 One configuration (`logging_config.py`): UTC timestamps, level, execution id, component name,
 message; console and file handlers; secrets redacted from every record; no duplicate handlers.
+
+## Incomplete tasks and unverified items
+
+All eight assignment tasks have an implementation. These items are **not** done or not verified:
+
+| Item | State |
+|---|---|
+| GitHub Actions workflow execution | Never run on GitHub. Only linted and replayed locally |
+| Native linux/amd64 Docker run | Only run under emulation on Apple Silicon |
+| `terraform plan` / `apply`, real Azure resources | Not done, by design. Only `fmt -check`, `init -backend=false`, `validate` |
+| ACI sizing, private-registry path, state backend, tag values after creation | Untested design, documented as such |
+| Real Azure deletion | Not implemented, by design. Deletion is simulated |
+| Container registry push and artifact persistence in Azure | Proposed only, not in the workflow or Terraform |
+| Cleanup CLI exit code 3 | Only reachable through a mocked unexpected failure |
+| Monitoring, metrics and alerts from `docs/troubleshooting.md` | Proposals only. Nothing collects or evaluates them |
+
+## Future improvements
+
+- Run the workflow on GitHub and pin actions by commit SHA.
+- Push the image to a registry and run it in ACI from a workflow, with a remote Terraform state
+  backend (storage account with locking) and a managed identity, still behind explicit approval.
+- Persist run artifacts from ACI to Azure Files or Blob storage.
+- Replace the simulated deletion with an Azure SDK deleter behind the same interface, keeping the
+  dry-run default, the scope checks and an explicit confirmation.
+- Store test results across runs and compute the reliability metrics and the two alerts.
+- Build a multi-architecture image so Apple Silicon can run natively.
+- Keep the virtual environment outside synced folders to avoid the macOS hidden-flag problem.
 
 ## Technical decisions and trade-offs
 
