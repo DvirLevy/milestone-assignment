@@ -153,6 +153,14 @@ and rendering the Mermaid diagram. The failing-gate and cancellation paths were 
 
 Task 8 is a written analysis. No monitoring, metrics store or alerting exists.
 
+## Extra (requested after the eight tasks): GitHub Pages artifact site
+
+| Requirement | Implementation | Evidence |
+|---|---|---|
+| Job triggered when a change is merged to `main` or a PR is approved | `.github/workflows/pages.yml` (`push` to `main`, `pull_request_review` approved with base `main`) | actionlint exit 0. **Never run on GitHub.** The approved-PR deploy may be rejected by the `github-pages` environment rules (untested) |
+| Deploys even when tests fail | Test step never fails the job, site and upload steps use `!cancelled()`, deploy job runs unless build was skipped or cancelled | Logic read and linted only. The builder's behaviour on a failing and on an empty run is unit-tested |
+| Tabs matching the artifact layout (logs, reports, coverage, ...) | `tools/pages/build_site.py` | 26 unit tests. Site built from a real container run's artifacts and exercised in headless Chrome: all six tabs switch, keyboard and deep link work, both embedded reports load. Verified (fresh) |
+
 ## Cross-cutting requirements
 
 | Requirement | Where | Evidence |

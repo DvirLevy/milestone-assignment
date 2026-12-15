@@ -3,7 +3,7 @@
 Automation solution for the BriefCam RMS home assignment: a Python framework (API client, Selenium
 UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 
-> **Status: Tasks 1-8 implemented; final verification and sample artifacts pending.** Tasks are built one at a time. This README documents only what exists. See
+> **Status: Tasks 1-8 implemented; final verification complete; sample artifacts included.** Tasks are built one at a time. This README documents only what exists. See
 > [Implementation status](#implementation-status).
 
 ## Implementation status
@@ -20,6 +20,7 @@ UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 | Task 5: GitHub Actions workflow | Written and linted with actionlint; its steps were replayed locally with the same docker/gate commands. **Not yet run on GitHub.** |
 | Task 6: Terraform for Azure Container Instances | Written; `fmt -check`, `init -backend=false`, `validate` pass (pinned Docker image). **Never planned, applied or deployed.** |
 | Task 7: cleanup CLI (`tools/cleanup`) | Implemented and unit-tested; run against `examples/azure_resources.json`. **Deletion is simulated only; no Azure API is ever called.** |
+| Extra: GitHub Pages site (`.github/workflows/pages.yml`, `tools/pages/`) | Site builder implemented, unit-tested (26 tests) and viewed in headless Chrome against a real run's artifacts. Workflow written and linted with actionlint. **Never run on GitHub; Pages was not enabled or deployed.** |
 | Task 8: `docs/troubleshooting.md` | Written. An analysis and a proposed plan only: the metrics and the two alerts are proposals, no monitoring exists |
 
 ## Architecture
@@ -112,9 +113,10 @@ tests/{unit,api,ui}/ + conftest.py
 .env.dev  .env.test           # committed, non-secret
 tools/quality_gate.py         # CI quality gate (standard library only)
 tools/cleanup/                # cli.py expiration.py resources.py deletion.py
+tools/pages/build_site.py     # builds the tabbed Pages site from artifacts/ (standard library only)
 examples/azure_resources.json # sample resource metadata for the cleanup CLI
 terraform/                    # main.tf variables.tf outputs.tf versions.tf .terraform.lock.hcl
-.github/workflows/automation.yml
+.github/workflows/{automation,pages}.yml
 Dockerfile  .dockerignore
 pyproject.toml  requirements.txt  requirements-dev.txt  .python-version
 ```
@@ -186,8 +188,8 @@ pytest tests/unit/test_config.py::test_defaults_match_the_assignment
 Every run writes to `artifacts/`: `reports/junit.xml`, `reports/report.html`,
 `reports/coverage/{html,coverage.xml}`, `logs/execution_<UTC>.log`, `screenshots/` (on UI failures).
 `artifacts/` is git-ignored. The copy in the submission is **one real run, generated on 2026-12-15**
-(macOS arm64, native, not the Docker or CI run) and added with `git add -f artifacts`:
-`python -m pytest` (281 passed, 0 failed, 98% coverage; JUnit, HTML and coverage reports, execution
+(macOS arm64, native, not the Docker or CI run) and force-added (`git add -f`; the coverage reports under `artifacts/reports/coverage` are not included):
+`python -m pytest` (281 passed, 0 failed, 98% coverage; JUnit and HTML reports, execution
 logs, one UI element screenshot) followed by `python -m briefcam_automation.main --env test --seed 42`
 (`characters_introduction.txt`). The files are generator output with two changes: the coverage data
 file and the coverage HTML's own `.gitignore` were removed so the report can be added, and local
@@ -270,6 +272,50 @@ python tools/quality_gate.py --junit artifacts/reports/junit.xml --pytest-exit-c
 Pass rate = passed / executed, where skipped tests are excluded. Infrastructure problems fail
 whatever the thresholds, so a relaxed threshold cannot turn an infrastructure failure green
 (verified: pytest exit 5 with `min 0, max 99` still returns 2).
+
+### GitHub Pages: tabbed artifact site
+
+`.github/workflows/pages.yml` publishes one run's artifacts as a static site. It is separate from
+`automation.yml` (different triggers, and its concurrency group cannot cancel the pipeline's runs).
+
+| Aspect | Behaviour |
+|---|---|
+| Triggers | `push` to `main` (a merge), `pull_request_review` **submitted and approved** on a PR whose base is `main` (any other review state skips the job), and manual `workflow_dispatch` |
+| Tests | The job builds the image and runs the suite itself, so it does not depend on `automation.yml`. This means the suite runs twice on a push to `main` |
+| Deploys when tests fail | Yes. The test step never fails the job, the site step runs with `!cancelled()`, and the `deploy` job runs unless the build job was skipped or cancelled. A run with no results still deploys a site that says "NO RESULTS" |
+| Run status | The quality gate is the last step of the build job, after the Pages artifact is uploaded, so a red test run makes the workflow red **without blocking the deploy** |
+| Permissions | Build job `contents: read`; only the deploy job has `pages: write` and `id-token: write`. Deploys are serialized (`cancel-in-progress: false`) |
+
+`python -m tools.pages.build_site --artifacts artifacts --output site` builds the site locally. One
+`index.html` with accessible, keyboard-navigable tabs (deep links such as `#logs` work), laid out like
+the artifacts directory:
+
+| Tab | Source | Shows |
+|---|---|---|
+| Overview | `reports/junit.xml`, `coverage.xml`, workflow variables | Verdict (never green without results or with a non-zero pytest exit code), totals, pass rate, coverage, failed test names, commit, run link |
+| Reports | `reports/` | `junit.xml` and the pytest-html report embedded |
+| Coverage | `reports/coverage/` | The coverage HTML embedded, `coverage.xml` linked |
+| Logs | `logs/*.log` | Each log inline, newest first, errors and warnings highlighted (files over 1 MB are linked only) |
+| Screenshots | `screenshots/*.png` | A gallery |
+| Introductions | `characters_introduction.txt` | The generated text |
+
+All artifacts are also copied into the site (`artifacts/...`) so the raw files can be opened. A
+group with nothing produced still gets its tab, marked with a zero count. Log and text content is
+HTML-escaped, symlinks are never copied, and the page makes no external requests.
+
+**One-time setup (not done):** repository Settings, Pages, Source: **GitHub Actions**.
+
+**Caveats:**
+- **The workflow has never run on GitHub.** The site builder was run locally against a real run's
+  artifacts and checked in headless Chrome (tabs, keyboard, deep link, both embedded reports).
+- **The approved-PR trigger may be rejected.** Deployments to the `github-pages` environment are
+  subject to its branch protection rules, which by default allow only the default branch. A PR
+  approval runs on `refs/pull/<n>/merge`, so that deploy can fail until the environment rules are
+  changed (Settings, Environments, github-pages). Not tested. Also note that when it does deploy,
+  an approved but unmerged PR replaces the live site, and the last deploy wins.
+- **Fork PRs** get a read-only token, so their approval-triggered deploy cannot work.
+- **The site is public** if the repository is. Logs have secrets redacted by the framework, but
+  they and the reports contain runner paths and test output.
 
 ### Cleanup and its limits
 
@@ -441,6 +487,7 @@ All eight assignment tasks have an implementation. These items are **not** done 
 | Real Azure deletion | Not implemented, by design. Deletion is simulated |
 | Container registry push and artifact persistence in Azure | Proposed only, not in the workflow or Terraform |
 | Cleanup CLI exit code 3 | Only reachable through a mocked unexpected failure |
+| GitHub Pages workflow (`pages.yml`): enabling Pages, a real deploy, the approved-PR trigger against the `github-pages` environment rules | Not done or tested. Only the site builder was run, locally |
 | Monitoring, metrics and alerts from `docs/troubleshooting.md` | Proposals only. Nothing collects or evaluates them |
 
 ## Future improvements
