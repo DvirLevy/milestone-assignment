@@ -9,11 +9,9 @@
 **/*.egg-info
 artifacts
 docs
-terraform
-examples
 README.md
 Dockerfile
 .dockerignore
 .env.*.local
 *.tfvars
-.terraform
+**/.terraform

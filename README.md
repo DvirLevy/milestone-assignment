@@ -3,7 +3,7 @@
 Automation solution for the BriefCam RMS home assignment: a Python framework (API client, Selenium
 UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 
-> **Status: Tasks 1-6 implemented; Tasks 7-8 (cleanup CLI, troubleshooting) are not started.** Tasks are built one at a time. This README documents only what exists. See
+> **Status: Tasks 1-7 implemented; Task 8 (troubleshooting document) is not started.** Tasks are built one at a time. This README documents only what exists. See
 > [Implementation status](#implementation-status).
 
 ## Implementation status
@@ -19,7 +19,8 @@ UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 | Task 5: quality gate (`tools/quality_gate.py`) | Implemented; unit-tested; run against real reports |
 | Task 5: GitHub Actions workflow | Written and linted with actionlint; its steps were replayed locally with the same docker/gate commands. **Not yet run on GitHub.** |
 | Task 6: Terraform for Azure Container Instances | Written; `fmt -check`, `init -backend=false`, `validate` pass (pinned Docker image). **Never planned, applied or deployed.** |
-| Tasks 7-8: cleanup CLI, troubleshooting | Not started |
+| Task 7: cleanup CLI (`tools/cleanup`) | Implemented and unit-tested; run against `examples/azure_resources.json`. **Deletion is simulated only; no Azure API is ever called.** |
+| Task 8: `docs/troubleshooting.md` | Not started |
 
 ## Architecture
 
@@ -65,14 +66,15 @@ src/briefcam_automation/
 tests/{unit,api,ui}/ + conftest.py
 .env.dev  .env.test           # committed, non-secret
 tools/quality_gate.py         # CI quality gate (standard library only)
+tools/cleanup/                # cli.py expiration.py resources.py deletion.py
+examples/azure_resources.json # sample resource metadata for the cleanup CLI
 terraform/                    # main.tf variables.tf outputs.tf versions.tf .terraform.lock.hcl
 .github/workflows/automation.yml
 Dockerfile  .dockerignore
 pyproject.toml  requirements.txt  requirements-dev.txt  .python-version
 ```
 
-The cleanup CLI (`tools/cleanup/`, Task 7) and `docs/troubleshooting.md` (Task 8) are created when
-their task is implemented.
+`docs/troubleshooting.md` (Task 8) is created when that task is implemented.
 
 ## Technology stack
 
@@ -321,6 +323,51 @@ same three commands. Variable validation rules were also exercised with `terrafo
 the chosen region, quota or sizes; Chrome's behaviour inside ACI; the private-registry identity
 path; the state backend; and the observed tag values after a real creation. `validate` proves the
 configuration is syntactically and schema-correct, not that the deployment works.
+
+## Cleanup CLI (simulated)
+
+Finds expired Azure test environments in a local JSON file (an array of resource objects) and
+reports them. **Dry run by default; `--execute` only *simulates* deletion. No Azure SDK or API is
+used, so nothing can be deleted.**
+
+```bash
+python -m tools.cleanup.cli --input examples/azure_resources.json              # dry run
+python -m tools.cleanup.cli --input examples/azure_resources.json --execute    # simulated deletion
+# reproducible evaluation instant, and scope options:
+python -m tools.cleanup.cli --input examples/azure_resources.json --now 2026-12-15T12:00:00Z \
+  --purpose briefcam-automation --name-prefix briefcam-auto
+```
+
+**Input record** (same contract as `terraform/`): `id`, `name`, and `tags` with `owner`, `purpose`,
+`creation_time` (ISO-8601 with `Z` or an offset; naive timestamps are rejected), `ttl` (whole
+**hours**, 1 to 8760) and `pipeline_run_id`. An optional `"locked": true` makes the *simulated*
+deletion fail, mimicking an Azure resource lock (this is how the partial-failure path is exercised).
+
+**Expiration:** `expiration_time = creation_time + ttl hours`, evaluated in UTC; a resource is
+expired when `expiration_time <= now`. The calculation is a pure function (`expiration.py`) and
+`now` is injectable (`--now`).
+
+**Safety rules**, applied in this order:
+
+1. Records that are not objects, or lack `id`, `name` or `tags`, are **skipped**.
+2. A resource is **in scope** only if `tags.purpose` equals `--purpose` *and* its name **starts
+   with** `--name-prefix` (defaults match the Terraform defaults; a test enforces this). Anything
+   else is reported as **out of scope** and is never validated or touched, even if it is expired.
+3. In-scope resources with missing tags, an invalid `creation_time` or `ttl`, or a non-boolean
+   `locked` are **skipped** with the reason in the report.
+4. Only valid, in-scope, expired resources become **cleanup candidates**. Skipping is safe and
+   does not fail the run.
+
+The report lists totals (inspected, out of scope, skipped, active, expired, candidates), every
+skipped resource with its reason, the candidates (oldest expiry first) and, with `--execute`,
+the per-resource simulated result. Logs go to stderr and the execution log; the report to stdout.
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Success, including nothing to clean and runs that only skipped invalid records |
+| 1 | Partial failure: at least one simulated deletion failed |
+| 2 | Invalid input: missing or unreadable file, invalid JSON, not an array, bad arguments |
+| 3 | Unexpected operational failure |
 
 ## Logging
 
