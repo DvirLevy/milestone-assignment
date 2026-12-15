@@ -48,6 +48,16 @@ INTRODUCTIONS = Path("characters_introduction.txt")
 MAX_INLINE_LOG_BYTES = 1_000_000
 MAX_FAILURES_LISTED = 50
 PASS_EXIT_CODE = "0"
+AUTHOR = "Dvir Levy"
+# Blue rounded diamond, inlined as a data URI so the page makes no external request.
+FAVICON_SVG = (
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>"
+    "<rect x='17.5' y='17.5' width='65' height='65' rx='3.5' fill='#0095da' "
+    "transform='rotate(45 50 50)'/></svg>"
+)
+FAVICON_LINK = (
+    f'<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,{quote(FAVICON_SVG)}">'
+)
 
 
 @dataclass(frozen=True)
@@ -137,7 +147,7 @@ def read_coverage_percent(coverage_xml: Path) -> float | None:
     return 100.0 * covered / valid if valid else None
 
 
-def _verdict(totals: JunitTotals | None, pytest_exit_code: str) -> tuple[str, str]:
+def run_verdict(totals: JunitTotals | None, pytest_exit_code: str) -> tuple[str, str]:
     """Return (css class, text). Anything not clearly green is not shown as green."""
     if totals is None:
         return "unknown", "NO RESULTS: the JUnit report is missing or unreadable"
@@ -149,11 +159,27 @@ def _verdict(totals: JunitTotals | None, pytest_exit_code: str) -> tuple[str, st
     return "pass", "TESTS PASSED"
 
 
-def _load_totals(junit_path: Path) -> JunitTotals | None:
+def load_totals(junit_path: Path) -> JunitTotals | None:
     try:
         return parse_junit(junit_path)
     except ReportError:
         return None
+
+
+def overview_metrics(totals: JunitTotals, coverage: float | None) -> list[tuple[str, str]]:
+    """The label/value pairs of the Overview tiles (shared with the notification email)."""
+    rate = 100.0 * totals.passed / totals.executed if totals.executed else 0.0
+    cells = [
+        ("Tests", str(totals.tests)),
+        ("Passed", str(totals.passed)),
+        ("Failed", str(totals.failures)),
+        ("Errors", str(totals.errors)),
+        ("Skipped", str(totals.skipped)),
+        ("Pass rate", f"{rate:.1f}%"),
+    ]
+    if coverage is not None:
+        cells.append(("Coverage", f"{coverage:.1f}%"))
+    return cells
 
 
 def _empty(message: str) -> str:
@@ -165,23 +191,12 @@ def _link(relative: Path, label: str) -> str:
 
 
 def _overview_tab(root: Path, info: RunInfo, now: datetime) -> Tab:
-    totals = _load_totals(root / JUNIT)
-    css, text = _verdict(totals, info.pytest_exit_code)
+    totals = load_totals(root / JUNIT)
+    css, text = run_verdict(totals, info.pytest_exit_code)
     parts = [f'<div class="verdict {css}">{_e(text)}</div>']
 
     if totals is not None:
-        rate = 100.0 * totals.passed / totals.executed if totals.executed else 0.0
-        cells = [
-            ("Tests", totals.tests),
-            ("Passed", totals.passed),
-            ("Failed", totals.failures),
-            ("Errors", totals.errors),
-            ("Skipped", totals.skipped),
-            ("Pass rate", f"{rate:.1f}%"),
-        ]
-        coverage = read_coverage_percent(root / COVERAGE_XML)
-        if coverage is not None:
-            cells.append(("Coverage", f"{coverage:.1f}%"))
+        cells = overview_metrics(totals, read_coverage_percent(root / COVERAGE_XML))
         parts.append('<div class="metrics">')
         parts.extend(f"<div><b>{_e(v)}</b><span>{_e(k)}</span></div>" for k, v in cells)
         parts.append("</div>")
@@ -458,6 +473,19 @@ _STYLE = """
 body{margin:0;font:16px/1.5 var(--font);color:var(--mds-dark-gray);background:var(--mds-light-gray)}
 a{color:var(--mds-cobalt-blue)}a:hover{color:var(--mds-milestone-blue)}
 header{padding:32px 40px 28px;background:var(--mds-midnight-blue);color:var(--mds-white)}
+.site-head{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.author{display:flex;align-items:center;gap:12px;padding:8px 18px 8px 8px;border-radius:999px;
+background:var(--mds-midnight-light);border:1px solid rgba(0,153,218,.45);
+box-shadow:0 0 0 1px rgba(0,153,218,.08),0 4px 18px rgba(0,153,218,.18)}
+.author .mono{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;
+font-weight:800;letter-spacing:.02em;color:var(--mds-white);
+background:linear-gradient(135deg,var(--mds-milestone-blue),var(--mds-cobalt-blue))}
+.author small{display:block;font-size:11px;letter-spacing:.14em;text-transform:uppercase;
+color:var(--mds-medium-gray)}
+.author strong{display:block;font-size:17px;line-height:1.2;color:var(--mds-white)}
+footer.credit{margin:8px auto 40px;max-width:1200px;text-align:center;color:var(--mds-granite-gray);
+font-size:13px}
+footer.credit strong{color:var(--mds-cobalt-blue);font-weight:700}
 header h1{margin:0;font-size:28px;font-weight:700;letter-spacing:-.01em}
 header p{margin:6px 0 0;color:var(--mds-medium-gray)}
 nav{background:var(--mds-midnight-blue);border-top:1px solid var(--mds-midnight-light)}
@@ -596,6 +624,10 @@ _SCRIPT = """
 """
 
 
+def author_initials() -> str:
+    return "".join(word[0] for word in AUTHOR.split()[:2]).upper()
+
+
 def render_page(tabs: Sequence[Tab], title: str, subtitle: str) -> str:
     """Assemble the single self-contained HTML page (no external requests)."""
     buttons = "".join(
@@ -613,10 +645,18 @@ def render_page(tabs: Sequence[Tab], title: str, subtitle: str) -> str:
         "<!DOCTYPE html>\n"
         '<html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>{_e(title)}</title><style>{_STYLE}</style></head><body>"
-        f"<header><h1>{_e(title)}</h1><p>{_e(subtitle)}</p></header>"
+        f"<title>{_e(title)}</title>{FAVICON_LINK}<style>{_STYLE}</style></head><body>"
+        '<header><div class="site-head">'
+        f"<div><h1>{_e(title)}</h1><p>{_e(subtitle)}</p></div>"
+        '<div class="author" title="Author">'
+        f'<span class="mono" aria-hidden="true">{author_initials()}</span>'
+        f"<span><small>Developed by</small><strong>{_e(AUTHOR)}</strong></span></div>"
+        "</div></header>"
         f'<nav><div role="tablist" aria-label="Run artifacts">{buttons}</div></nav>'
-        f"<main>{panels}</main><script>{_SCRIPT}</script></body></html>\n"
+        f"<main>{panels}</main>"
+        f'<footer class="credit">Designed &amp; developed by <strong>{_e(AUTHOR)}</strong>'
+        " &middot; BriefCam automation assignment</footer>"
+        f"<script>{_SCRIPT}</script></body></html>\n"
     )
 
 

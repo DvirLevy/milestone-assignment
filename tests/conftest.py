@@ -176,6 +176,14 @@ def pytest_html_results_table_row(report: pytest.TestReport, cells: list[str]) -
     del cells[-1]
 
 
+def pytest_html_results_summary(postfix: list[str]) -> None:
+    """Credit line under the summary of the classic report."""
+    postfix.append(
+        '<p style="margin:.6em 0;color:#555">Developed by <strong>Dvir Levy</strong> '
+        "&middot; BriefCam automation assignment</p>"
+    )
+
+
 def pytest_html_report_title(report: object) -> None:
     """Give the report a readable title."""
     report.title = "BriefCam automation: test report"  # type: ignore[attr-defined]
