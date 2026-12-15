@@ -135,6 +135,8 @@ pyproject.toml  requirements.txt  requirements-dev.txt  .python-version
 
 `docs/troubleshooting.md` holds the flaky-pipeline analysis (Task 8).
 
+`docs/transcription.md` is an export of the AI-assisted conversation this repository was built in (the assignment allows AI tools). It was generated from the session log, so it is not edited, and it leaves out tool output and Claude's internal reasoning. Local paths and the author's email are redacted.
+
 ## Technology stack
 
 Python 3.12, pytest, pytest-cov, pytest-html, Selenium 4 (Selenium Manager), requests, Pydantic v2,
