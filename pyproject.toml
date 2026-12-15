@@ -43,7 +43,7 @@ log_format = "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
 log_date_format = "%Y-%m-%dT%H:%M:%SZ"
 
 [tool.coverage.run]
-source = ["briefcam_automation"]
+source = ["briefcam_automation", "tools"]
 branch = true
 data_file = "artifacts/reports/coverage/.coverage"
 

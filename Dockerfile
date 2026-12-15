@@ -56,6 +56,7 @@ RUN pip install -r requirements-dev.txt
 
 COPY pyproject.toml .env.dev .env.test ./
 COPY src ./src
+COPY tools ./tools
 COPY tests ./tests
 RUN pip install --no-deps -e . \
     && chown -R automation:automation /app
