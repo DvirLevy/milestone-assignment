@@ -26,6 +26,7 @@ def page(driver: WebDriver) -> CharacterImagePage:
     return CharacterImagePage(driver, wait_timeout=SHORT_TIMEOUT)
 
 
+@pytest.mark.functional
 def test_valid_image_is_reported_as_loaded(page: CharacterImagePage) -> None:
     """A page with a good picture is reported as loaded."""
     with step("Open a page that contains a valid picture"):
@@ -46,6 +47,7 @@ def test_valid_image_is_reported_as_loaded(page: CharacterImagePage) -> None:
         )
 
 
+@pytest.mark.negative
 def test_broken_image_is_displayed_but_not_loaded(page: CharacterImagePage) -> None:
     """A broken picture takes up space on the page but is NOT reported as loaded."""
     with step("Open a page whose picture file is corrupted"):
@@ -68,6 +70,7 @@ def test_broken_image_is_displayed_but_not_loaded(page: CharacterImagePage) -> N
         verify("It is not counted as loaded", not state.loaded)
 
 
+@pytest.mark.negative
 def test_page_without_image_has_no_state_and_never_loads(page: CharacterImagePage) -> None:
     """A page with no picture at all is handled calmly: nothing to report, nothing loads."""
     with step("Open a page that has text but no picture"):
@@ -78,6 +81,7 @@ def test_page_without_image_has_no_state_and_never_loads(page: CharacterImagePag
         verify("Waiting for a picture ends with 'not loaded'", page.wait_until_loaded() is None)
 
 
+@pytest.mark.functional
 def test_element_screenshot_is_a_png_file(page: CharacterImagePage, tmp_path: Path) -> None:
     """A screenshot of just the picture is saved as a real PNG file."""
     with step("Open a page that contains a valid picture"):

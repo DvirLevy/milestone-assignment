@@ -4,7 +4,7 @@ import pytest
 
 from briefcam_automation.utils.steps import (
     Outcome,
-    render_html,
+    render_steps,
     start_recording,
     step,
     stop_recording,
@@ -57,10 +57,9 @@ def test_rendered_html_escapes_text_and_marks_outcomes() -> None:
     with step("Type <b>bold</b>"):
         verify("Shows & works", True, actual="<x>")
 
-    html = render_html("Summary <i>", recorder.steps)
+    html = render_steps(recorder.steps)
 
     assert "&lt;b&gt;bold&lt;/b&gt;" in html
     assert "Shows &amp; works" in html
     assert "&lt;x&gt;" in html
-    assert "Summary &lt;i&gt;" in html
     assert "<b>bold</b>" not in html

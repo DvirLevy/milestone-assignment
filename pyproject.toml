@@ -35,6 +35,9 @@ markers = [
     "unit: fast isolated tests with no network or browser",
     "api: API integration tests against the real Rick and Morty API",
     "ui: Selenium UI tests (Chrome)",
+    "sanity: basic check that the system and framework work at all",
+    "functional: a feature behaves correctly with valid input",
+    "negative: invalid input or a failure is handled correctly",
 ]
 junit_family = "xunit2"
 xfail_strict = true

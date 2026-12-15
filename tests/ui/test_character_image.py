@@ -32,6 +32,7 @@ def selected_character(
     return service.pick_character_pair().first
 
 
+@pytest.mark.functional
 def test_selected_character_image_is_displayed_loaded_and_captured(
     driver: WebDriver, settings: Settings, selected_character: Character
 ) -> None:

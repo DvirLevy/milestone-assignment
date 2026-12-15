@@ -1,5 +1,7 @@
 """Shared fixtures and hooks: settings, logging, HTTP client, browser lifecycle."""
 
+import html
+import json
 import logging
 import random
 from collections.abc import Generator, Iterator
@@ -16,8 +18,9 @@ from briefcam_automation.ui.browser_factory import BrowserFactory
 from briefcam_automation.utils.screenshots import failure_screenshot_path, save_screenshot
 from briefcam_automation.utils.steps import (
     StepRecorder,
-    render_html,
+    render_steps,
     start_recording,
+    steps_to_data,
     stop_recording,
 )
 
@@ -25,15 +28,35 @@ logger = logging.getLogger(__name__)
 
 TESTS_DIR = Path(__file__).parent
 TEST_LAYERS = ("unit", "api", "ui")
+TYPE_LABELS = {"unit": "Unit", "api": "API", "ui": "UI"}
+CATEGORIES = ("sanity", "functional", "negative")
 PHASE_REPORT_KEY = pytest.StashKey[dict[str, pytest.TestReport]]()
 STEPS_KEY = pytest.StashKey[StepRecorder]()
-STEPS_STYLE = (
+CASES_KEY = pytest.StashKey[dict[str, dict[str, object]]]()
+CASES_FILE = "test_cases.json"
+MAX_LOG_CHARS = 20_000
+REPORT_STYLE = (
     "<style>"
+    "table#results-table{width:100%;table-layout:auto}"
+    "#results-table td,#results-table th{vertical-align:top}"
+    "#results-table .col-result{width:5.5em;white-space:nowrap}"
+    "#results-table .col-duration{width:6em;white-space:nowrap}"
+    "#results-table .col-type{width:4.5em;white-space:nowrap}"
+    ".badge{display:inline-block;padding:.1em .6em;border-radius:1em;font-size:.85em;"
+    "font-weight:bold;color:#fff;background:#757575}"
+    "#results-table .col-category{width:6em;white-space:nowrap}"
+    ".badge.sanity{background:#00838f}.badge.functional{background:#ef6c00}"
+    ".badge.negative{background:#c62828}"
+    ".badge.api{background:#1565c0}.badge.ui{background:#6a1b9a}.badge.unit{background:#2e7d32}"
+    "#results-table td.col-name{width:100%;white-space:normal;overflow-wrap:anywhere}"
+    ".case-title{font-size:1.15em;font-weight:bold;color:#111}"
+    ".case-summary{margin:.2em 0 .4em;color:#333}"
+    ".case-id{margin-top:.5em;font:.8em monospace;color:#888}"
     ".scenario ol,.scenario ul{margin:.3em 0;padding-left:1.4em}"
-    ".scenario li{margin:.15em 0;list-style:none;color:#222}"
+    ".scenario li{margin:.2em 0;list-style:none;color:#222}"
     ".step.passed>span,.check.passed{color:#2e7d32}"
     ".step.failed>span,.check.failed,.step-error{color:#c62828}"
-    ".checks{font-size:.95em}.scenario em{color:#555}"
+    ".checks{font-size:.95em;margin-left:.5em}.scenario em{color:#555}"
     "</style>"
 )
 
@@ -65,23 +88,92 @@ def pytest_runtest_makereport(
     """Store each phase report so fixtures can detect failures during teardown."""
     report = yield
     item.stash.setdefault(PHASE_REPORT_KEY, {})[report.when] = report
+    function = getattr(item, "function", None)
+    report.friendly_name = _friendly_name(function) if function else item.name
+    report.case_summary = _first_line(function)
+    report.test_type = TYPE_LABELS.get(_layer_of(item) or "", "Other")
+    report.test_category = next((c for c in CATEGORIES if item.get_closest_marker(c)), "")
+    recorder = item.stash.get(STEPS_KEY, None)
     if report.when == "call":
-        recorder = item.stash.get(STEPS_KEY, None)
-        summary = _first_line(getattr(item, "function", None))
-        steps = recorder.steps if recorder else []
-        report.scenario_html = render_html(summary, steps) if (summary or steps) else ""
+        report.steps_html = render_steps(recorder.steps) if recorder else ""
+    _record_case(item, report, recorder)
     return report
 
 
+def _record_case(
+    item: pytest.Item, report: pytest.TestReport, recorder: StepRecorder | None
+) -> None:
+    """Keep one record per test (all phases merged) for the site's API / UI / Unit tabs."""
+    cases = item.config.stash.setdefault(CASES_KEY, {})
+    case = cases.setdefault(
+        item.nodeid,
+        {
+            "id": item.nodeid,
+            "type": getattr(report, "test_type", "Other"),
+            "category": getattr(report, "test_category", ""),
+            "name": getattr(report, "friendly_name", item.name),
+            "summary": getattr(report, "case_summary", ""),
+            "outcome": "passed",
+            "duration": 0.0,
+            "steps": [],
+            "failure": "",
+            "logs": [],
+        },
+    )
+    for title, content in report.sections:
+        if not title.startswith("Captured log"):
+            continue
+        entry = f"----- {title} -----\n{content[:MAX_LOG_CHARS]}"
+        if entry not in case["logs"]:  # later phases repeat the earlier ones
+            case["logs"].append(entry)  # type: ignore[attr-defined]
+    case["duration"] = float(case["duration"]) + report.duration  # type: ignore[arg-type]
+    if report.when == "call" and recorder:
+        case["steps"] = steps_to_data(recorder.steps)
+    if report.failed:
+        case["outcome"] = "failed" if report.when == "call" else "error"
+        crash = getattr(report.longrepr, "reprcrash", None)
+        case["failure"] = getattr(crash, "message", "") or str(report.longrepr)[-500:]
+    elif report.skipped and case["outcome"] == "passed":
+        case["outcome"] = "skipped"
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    """Write the per-test records next to the HTML report; the Pages site reads this file."""
+    html_path = session.config.getoption("htmlpath", default=None)
+    cases = session.config.stash.get(CASES_KEY, None)
+    if not html_path or not cases:
+        return
+    target = Path(html_path).parent / CASES_FILE
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps({"cases": list(cases.values())}, indent=1), encoding="utf-8")
+
+
 def pytest_html_results_table_header(cells: list[str]) -> None:
-    """Add a plain-language column after the technical test id."""
-    cells.insert(2, "<th>What the test does, step by step</th>")
+    """One wide column per test (readable name, steps, technical id); drop the empty Links."""
+    cells[1] = cells[1].replace(">Test<", ">Test and what it does<", 1) + REPORT_STYLE
+    cells.insert(1, '<th class="sortable" data-column-type="testtype">Type</th>')
+    cells.insert(2, '<th class="sortable" data-column-type="category">Category</th>')
+    del cells[-1]
 
 
 def pytest_html_results_table_row(report: pytest.TestReport, cells: list[str]) -> None:
-    """Fill the column with the scenario recorded by the ``step`` helper."""
-    html_block = getattr(report, "scenario_html", "")
-    cells.insert(2, f"<td>{STEPS_STYLE + html_block if html_block else ''}</td>")
+    """Show a readable title, the plain-language steps, then the technical id in small print."""
+    name = html.escape(getattr(report, "friendly_name", ""))
+    summary = html.escape(getattr(report, "case_summary", ""))
+    steps = getattr(report, "steps_html", "")
+    parts = [f'<div class="case-title">{name}</div>']
+    if summary:
+        parts.append(f'<div class="case-summary">{summary}</div>')
+    parts.append(steps)
+    parts.append(f'<div class="case-id">{html.escape(report.nodeid)}</div>')
+    cells[1] = f'<td class="col-name">{"".join(parts)}</td>'
+    kind = getattr(report, "test_type", "Other")
+    cells.insert(1, f'<td class="col-type"><span class="badge {kind.lower()}">{kind}</span></td>')
+    category = getattr(report, "test_category", "")
+    label = category.capitalize()
+    badge = f'<span class="badge {category}">{label}</span>' if category else ""
+    cells.insert(2, f'<td class="col-category">{badge}</td>')
+    del cells[-1]
 
 
 def pytest_html_report_title(report: object) -> None:
@@ -178,3 +270,9 @@ def _quit(driver: WebDriver) -> None:
         logger.info("Browser closed")
     except WebDriverException:
         logger.exception("Browser did not quit cleanly")
+
+
+def _friendly_name(function: object) -> str:
+    """``test_known_character_has_all_attributes`` becomes "Known character has all attributes"."""
+    words = getattr(function, "__name__", "").removeprefix("test_").replace("_", " ").strip()
+    return words[:1].upper() + words[1:]
