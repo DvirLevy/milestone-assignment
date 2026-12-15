@@ -16,7 +16,7 @@ import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 
 logger = logging.getLogger(__name__)
@@ -117,33 +117,35 @@ def verify(description: str, condition: object, *, actual: object = None) -> Non
         raise AssertionError(f"{description}{detail}")
 
 
+def steps_to_data(steps: list[Step]) -> list[dict[str, object]]:
+    """Plain data (JSON-ready) for the steps of one test."""
+    return [asdict(item) for item in steps]
+
+
 _ICONS = {Outcome.PASSED: "&#10004;", Outcome.FAILED: "&#10008;"}
 
 
-def render_html(summary: str, steps: list[Step]) -> str:
-    """Render a test's summary and steps as a small, self-contained HTML block."""
-    parts = ['<div class="scenario">']
-    if summary:
-        parts.append(f"<p><strong>{html.escape(summary)}</strong></p>")
-    if steps:
-        parts.append('<ol class="steps">')
-        for item in steps:
-            parts.append(
-                f'<li class="step {item.outcome.value}">'
-                f"<span>{_ICONS[item.outcome]}</span> {html.escape(item.title)}"
-            )
-            if item.checks:
-                parts.append('<ul class="checks">')
-                for check in item.checks:
-                    seen = f" <em>(seen: {html.escape(check.actual)})</em>" if check.actual else ""
-                    parts.append(
-                        f'<li class="check {check.outcome.value}">{_ICONS[check.outcome]} '
-                        f"{html.escape(check.description)}{seen}</li>"
-                    )
-                parts.append("</ul>")
-            if item.error:
-                parts.append(f'<div class="step-error">Problem: {html.escape(item.error)}</div>')
-            parts.append("</li>")
-        parts.append("</ol>")
-    parts.append("</div>")
+def render_steps(steps: list[Step]) -> str:
+    """Render the steps of one test as a small, self-contained HTML block."""
+    if not steps:
+        return ""
+    parts = ['<div class="scenario"><ol class="steps">']
+    for item in steps:
+        parts.append(
+            f'<li class="step {item.outcome.value}">'
+            f"<span>{_ICONS[item.outcome]}</span> {html.escape(item.title)}"
+        )
+        if item.checks:
+            parts.append('<ul class="checks">')
+            for check in item.checks:
+                seen = f" <em>(seen: {html.escape(check.actual)})</em>" if check.actual else ""
+                parts.append(
+                    f'<li class="check {check.outcome.value}">{_ICONS[check.outcome]} '
+                    f"{html.escape(check.description)}{seen}</li>"
+                )
+            parts.append("</ul>")
+        if item.error:
+            parts.append(f'<div class="step-error">Problem: {html.escape(item.error)}</div>')
+        parts.append("</li>")
+    parts.append("</ol></div>")
     return "".join(parts)

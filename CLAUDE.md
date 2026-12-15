@@ -50,5 +50,5 @@ Outside the package:
 ## Conventions
 
 - Ruff with a strict rule set including `ANN` (type annotations required); line length 100.
-- Test markers `unit`, `api`, `ui`; unit tests mock HTTP with `responses`.
+- Test markers `unit`, `api`, `ui` (set from the directory) plus a category on api/ui tests: `sanity`, `functional`, `negative`. Api/ui tests describe themselves with `step()` / `verify()` from `utils/steps.py`; `tests/conftest.py` renders them in the HTML report. Unit tests mock HTTP with `responses`.
 - Committed `.env.dev` / `.env.test` are non-secret; secrets go in git-ignored `.env.<env>.local`.

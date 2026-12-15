@@ -81,6 +81,51 @@ def test_reports_and_coverage_are_embedded_from_the_site_copy(artifacts: Path) -
     assert 'href="artifacts/reports/junit.xml"' in tabs["reports"].body
 
 
+CASES_JSON = (
+    '{"cases": ['
+    '{"id": "tests/api/t.py::test_a", "type": "API", "category": "negative", "name": "A <b>",'
+    ' "summary": "Does A", "outcome": "failed", "duration": 0.5, "failure": "boom",'
+    ' "logs": ["----- Captured log call -----\\nSTEP: Ask <x>"],'
+    ' "steps": [{"title": "Ask", "outcome": "failed", "error": "boom",'
+    ' "checks": [{"description": "It is 42", "outcome": "failed", "actual": "41"}]}]},'
+    '{"id": "tests/ui/t.py::test_u", "type": "UI", "category": "sanity", "name": "U",'
+    ' "summary": "", "outcome": "passed", "duration": 1, "failure": "", "steps": []}'
+    "]}"
+)
+
+
+def test_reports_tab_has_api_ui_and_unit_sub_tabs(artifacts: Path) -> None:
+    write(artifacts / "reports/test_cases.json", CASES_JSON)
+
+    body = by_id(build_tabs(artifacts, RunInfo(), NOW))["reports"].body
+
+    for kind in ("API", "UI", "Unit"):
+        assert f'data-target="cases-{kind.lower()}"' in body
+    assert "1 failed" in body
+    assert "No Unit tests were run." in body
+    assert "It is 42" in body
+    assert "(seen: 41)" in body
+    assert "A &lt;b&gt;" in body
+    assert "<iframe" not in body
+    for label in ("API TESTS", "UI TESTS", "UNIT TESTS"):
+        assert label in body
+    assert "Technical log" in body
+    assert "STEP: Ask &lt;x&gt;" in body
+    assert "Show all details" in body
+    assert "Hide all details" in body
+
+
+def test_reports_tab_falls_back_to_the_pytest_html_report_without_case_records(
+    artifacts: Path,
+) -> None:
+    write(artifacts / "reports/test_cases.json", "{not json")
+
+    body = by_id(build_tabs(artifacts, RunInfo(), NOW))["reports"].body
+
+    assert 'src="artifacts/reports/report.html"' in body
+    assert "subtab" not in body
+
+
 def test_newest_log_is_listed_first_and_open(artifacts: Path) -> None:
     body = by_id(build_tabs(artifacts, RunInfo(), NOW))["logs"].body
 

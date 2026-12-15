@@ -18,6 +18,7 @@ Standard library only, so it runs on a bare CI runner.
 
 import argparse
 import html
+import json
 import os
 import shutil
 import sys
@@ -26,6 +27,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 from tools.quality_gate import JunitTotals, ReportError, parse_junit
@@ -35,6 +37,8 @@ EXIT_OK = 0
 SITE_ARTIFACTS_DIR = "artifacts"
 JUNIT = Path("reports/junit.xml")
 HTML_REPORT = Path("reports/report.html")
+TEST_CASES = Path("reports/test_cases.json")
+CASE_TYPES = ("API", "UI", "Unit")
 COVERAGE_XML = Path("reports/coverage/coverage.xml")
 COVERAGE_HTML_INDEX = Path("reports/coverage/html/index.html")
 LOGS_DIR = Path("logs")
@@ -223,17 +227,113 @@ def _overview_tab(root: Path, info: RunInfo, now: datetime) -> Tab:
     return Tab("overview", "Overview", 1, "\n".join(parts))
 
 
+def _read_cases(path: Path) -> list[dict[str, Any]] | None:
+    """The per-test records written by the test run, or None when absent or unusable."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        cases = data["cases"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(cases, list) or not all(isinstance(case, dict) for case in cases):
+        return None
+    return cases
+
+
+def _step_html(step: Mapping[str, Any]) -> str:
+    outcome = "failed" if step.get("outcome") == "failed" else "passed"
+    mark = "&#10008;" if outcome == "failed" else "&#10004;"
+    parts = [f'<li class="st {outcome}"><span>{mark}</span> {_e(step.get("title", ""))}']
+    checks = step.get("checks") or []
+    if checks:
+        parts.append('<ul class="ck">')
+        for check in checks:
+            ok = "failed" if check.get("outcome") == "failed" else "passed"
+            seen = f" <em>(seen: {_e(check['actual'])})</em>" if check.get("actual") else ""
+            mark = "&#10008;" if ok == "failed" else "&#10004;"
+            parts.append(f'<li class="{ok}">{mark} {_e(check.get("description", ""))}{seen}</li>')
+        parts.append("</ul>")
+    if step.get("error"):
+        parts.append(f'<div class="problem">Problem: {_e(step["error"])}</div>')
+    parts.append("</li>")
+    return "".join(parts)
+
+
+def _case_html(case: Mapping[str, Any]) -> str:
+    outcome = str(case.get("outcome", "passed"))
+    category = str(case.get("category", ""))
+    badge = (
+        f'<span class="badge {_e(category)}">{_e(category.capitalize())}</span>' if category else ""
+    )
+    steps = case.get("steps") or []
+    steps_html = (
+        '<details class="case-steps" open><summary>Steps</summary>'
+        f'<ol class="steps">{"".join(_step_html(s) for s in steps)}</ol></details>'
+        if steps
+        else ""
+    )
+    summary = (
+        f'<div class="case-summary">{_e(case["summary"])}</div>' if case.get("summary") else ""
+    )
+    failure = f'<div class="problem">{_e(case["failure"])}</div>' if case.get("failure") else ""
+    logs = case.get("logs") or []
+    log_html = (
+        '<details class="case-log"><summary>Technical log</summary>'
+        f"<pre>{_e(chr(10).join(str(part) for part in logs))}</pre></details>"
+        if logs
+        else ""
+    )
+    seconds = float(case.get("duration", 0) or 0)
+    return (
+        f'<article class="case {_e(outcome)}"><header><span class="result {_e(outcome)}">'
+        f"{_e(outcome.capitalize())}</span>{badge}<h3>{_e(case.get('name', ''))}</h3>"
+        f'<span class="dur">{seconds:.2f}s</span></header>{summary}{steps_html}{failure}{log_html}'
+        f'<div class="case-id">{_e(case.get("id", ""))}</div></article>'
+    )
+
+
+def _cases_sections(cases: Sequence[Mapping[str, Any]]) -> str:
+    """Sub-tabs (API / UI / Unit) with every test of that type."""
+    buttons, panels = [], []
+    for index, kind in enumerate(CASE_TYPES):
+        group = [case for case in cases if case.get("type") == kind]
+        failed = sum(1 for case in group if case.get("outcome") in ("failed", "error"))
+        state = f"{failed} failed" if failed else "all passed"
+        selected = "true" if index == 0 else "false"
+        buttons.append(
+            f'<button type="button" class="subtab" aria-pressed="{selected}" '
+            f'data-target="cases-{kind.lower()}">{kind.upper()} TESTS '
+            f'<span class="count">{len(group)}</span>'
+            f"</button>"
+        )
+        body = "".join(_case_html(case) for case in group) or _empty(f"No {kind} tests were run.")
+        hidden = "" if index == 0 else " hidden"
+        panels.append(
+            f'<div class="subpanel" id="cases-{kind.lower()}"{hidden}>'
+            f'<p class="note">{len(group)} tests, {state}.</p>{body}</div>'
+        )
+    toolbar = (
+        '<p class="toolbar"><a href="#" class="expand-all">Show all details</a> / '
+        '<a href="#" class="collapse-all">Hide all details</a></p>'
+    )
+    return f'<div class="subtabs">{"".join(buttons)}</div>{toolbar}{"".join(panels)}'
+
+
 def _report_tab(root: Path) -> Tab:
     links = [_link(rel, rel.name) for rel in (JUNIT, HTML_REPORT) if (root / rel).is_file()]
     if not links:
         return Tab("reports", "Reports", 0, _empty("No test reports were produced."))
+    cases = _read_cases(root / TEST_CASES) if (root / TEST_CASES).is_file() else None
+    if cases is not None:
+        links.append(_link(TEST_CASES, TEST_CASES.name))
     body = [f'<p class="raw">Raw files: {" | ".join(links)}</p>']
-    if (root / HTML_REPORT).is_file():
+    if cases:
+        body.append(_cases_sections(cases))
+    elif (root / HTML_REPORT).is_file():
         body.append(
             f'<iframe title="pytest-html report" src="{_site_url(HTML_REPORT)}" '
             'loading="lazy"></iframe>'
         )
-    return Tab("reports", "Reports", len(links), "\n".join(body))
+    return Tab("reports", "Reports", len(links) - (cases is not None), "\n".join(body))
 
 
 def _coverage_tab(root: Path) -> Tab:
@@ -389,6 +489,37 @@ border-radius:6px;padding:12px 20px;min-width:120px}
 .metrics b{display:block;font-size:28px;color:var(--mds-cobalt-blue);line-height:1.2}
 .metrics span{color:var(--mds-granite-gray);font-size:13px;text-transform:uppercase;
 letter-spacing:.04em}
+.subtabs{display:flex;gap:8px;margin:16px 0}
+.subtab{border:1px solid var(--mds-medium-gray);background:var(--mds-white);border-radius:999px;
+padding:6px 18px;font:inherit;font-weight:600;cursor:pointer;color:var(--mds-dark-gray)}
+.subtab[aria-pressed=true]{background:var(--mds-cobalt-blue);border-color:var(--mds-cobalt-blue);
+color:var(--mds-white)}
+.subtab .count{margin-left:6px;opacity:.8}
+.subpanel[hidden]{display:none}
+.toolbar{margin:0 0 12px;text-align:right;font-size:14px}
+.case-steps,.case-log{border:0;padding:0;margin:0}
+.case-log pre{max-height:40vh;font-size:12px}
+.case-steps summary{padding:2px 0;font-size:13px;font-weight:600;color:var(--mds-granite-gray)}
+.case{border:1px solid var(--mds-misty-gray);border-left:5px solid var(--mds-success);
+border-radius:6px;padding:12px 16px;margin:0 0 12px}
+.case.failed,.case.error{border-left-color:var(--mds-error)}
+.case header{display:flex;align-items:center;gap:10px;padding:0;background:none;color:inherit}
+.case h3{margin:0;font-size:17px;flex:1}
+.case .dur{color:var(--mds-granite-gray);font-size:13px}
+.result{font-weight:700;color:var(--mds-success)}
+.result.failed,.result.error{color:var(--mds-error)}
+.badge{padding:1px 10px;border-radius:999px;font-size:12px;font-weight:700;color:#fff;
+background:var(--mds-granite-gray)}
+.badge.sanity{background:#00838f}.badge.functional{background:#ef6c00}
+.badge.negative{background:#c62828}
+.case-summary{margin:6px 0;color:var(--mds-dark-gray)}
+.steps,.ck{margin:6px 0;padding-left:22px;list-style:none}
+.steps li,.ck li{margin:3px 0}
+.st>span,.ck .passed{color:var(--mds-success)}
+.st.failed>span,.ck .failed,.problem{color:var(--mds-error)}
+.ck{font-size:14px}.ck em{color:var(--mds-granite-gray);overflow-wrap:anywhere}
+.case-id{margin-top:8px;font:12px ui-monospace,Menlo,Consolas,monospace;
+color:var(--mds-granite-gray)}
 table.meta{border-collapse:collapse}
 table.meta th{text-align:left;padding:6px 24px 6px 0;color:var(--mds-granite-gray);
 font-weight:500}
@@ -438,6 +569,27 @@ _SCRIPT = """
     var wanted = document.getElementById('tab-' + location.hash.slice(1));
     select(wanted || tabs[0], false);
   }
+  Array.prototype.forEach.call(document.querySelectorAll('.subtab'), function (button) {
+    button.addEventListener('click', function () {
+      var scope = button.parentNode.parentNode;
+      Array.prototype.forEach.call(scope.querySelectorAll('.subtab'), function (other) {
+        var on = other === button;
+        other.setAttribute('aria-pressed', on);
+        scope.querySelector('#' + other.getAttribute('data-target')).hidden = !on;
+      });
+    });
+  });
+  function setAll(open) {
+    Array.prototype.forEach.call(document.querySelectorAll('.subpanel:not([hidden]) details'),
+      function (d) { d.open = open; });
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.expand-all,.collapse-all'),
+    function (link) {
+      link.addEventListener('click', function (e) {
+        e.preventDefault();
+        setAll(link.classList.contains('expand-all'));
+      });
+    });
   window.addEventListener('hashchange', fromHash);
   fromHash();
 })();

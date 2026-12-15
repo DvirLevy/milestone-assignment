@@ -23,6 +23,7 @@ def client(http_client: HttpClient) -> RickAndMortyClient:
     return RickAndMortyClient(http_client)
 
 
+@pytest.mark.sanity
 def test_known_character_has_all_required_attributes(client: RickAndMortyClient) -> None:
     """A known character (Rick Sanchez) comes back with all of their details."""
     with step(f"Ask the service for character number {KNOWN_CHARACTER_ID}"):
@@ -65,6 +66,7 @@ def test_known_character_has_all_required_attributes(client: RickAndMortyClient)
         )
 
 
+@pytest.mark.negative
 def test_nonexistent_character_raises_not_found_with_404(client: RickAndMortyClient) -> None:
     """Asking for a character that does not exist is rejected with "not found" (404)."""
     missing = f"Ask the service for character number {MISSING_CHARACTER_ID}, which does not exist"
@@ -84,6 +86,7 @@ def test_nonexistent_character_raises_not_found_with_404(client: RickAndMortyCli
         )
 
 
+@pytest.mark.functional
 def test_two_characters_are_returned_by_a_single_request(client: RickAndMortyClient) -> None:
     """Two characters can be fetched together, in the order they were requested."""
     with step("Ask the service for characters number 2 and 1 in one request"):
@@ -98,6 +101,7 @@ def test_two_characters_are_returned_by_a_single_request(client: RickAndMortyCli
         )
 
 
+@pytest.mark.functional
 def test_all_episodes_cover_every_page(client: RickAndMortyClient) -> None:
     """The full episode list is collected across all pages, without gaps or duplicates."""
     with step("Ask the service for the complete list of episodes (it arrives in several pages)"):
