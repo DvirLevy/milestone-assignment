@@ -1,0 +1,140 @@
+name: automation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      pytest_args:
+        description: "Extra pytest arguments, e.g. -m unit or -k pagination"
+        required: false
+        default: ""
+      min_pass_rate:
+        description: "Quality gate: minimum pass percentage (0-100)"
+        required: false
+        default: "100"
+      max_failures:
+        description: "Quality gate: maximum allowed test failures"
+        required: false
+        default: "0"
+
+# Read-only token: no job here writes to the repository, packages or checks.
+permissions:
+  contents: read
+
+# A newer push to the same ref cancels the older run; the cleanup step still runs.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE_NAME: briefcam-automation
+
+jobs:
+  validate:
+    name: "Stage 1: code validation"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install development dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Ruff lint
+        run: ruff check .
+      - name: Ruff format check
+        run: ruff format --check .
+
+  test:
+    name: "Stages 2-6: build, test, gate, publish, clean up"
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Every resource this run creates carries these identifiers, so cleanup can only touch them.
+      RUN_TAG: ${{ github.run_id }}-${{ github.run_attempt }}
+      # Workflow inputs travel through environment variables, never interpolated into scripts.
+      PYTEST_ARGS: ${{ inputs.pytest_args }}
+      MIN_PASS_RATE: ${{ inputs.min_pass_rate || '100' }}
+      MAX_FAILURES: ${{ inputs.max_failures || '0' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Quality gate runs on the stdlib only, so Python needs no dependency install here.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: "Stage 2: build image (tagged with commit SHA and run id)"
+        id: build
+        run: |
+          set -euo pipefail
+          docker build \
+            --build-arg VCS_REF="${GITHUB_SHA}" \
+            --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --tag "${IMAGE_NAME}:${GITHUB_SHA}" \
+            --tag "${IMAGE_NAME}:run-${RUN_TAG}" \
+            .
+          docker image inspect "${IMAGE_NAME}:${GITHUB_SHA}" \
+            --format 'revision={{index .Config.Labels "org.opencontainers.image.revision"}}'
+
+      - name: "Stage 3: run the test suite in the container"
+        id: tests
+        run: |
+          # Never fail here: the container's exit code is handed to the quality gate, which
+          # alone decides the verdict (and separates test failures from infrastructure problems).
+          set +e
+          mkdir -p artifacts
+          # PYTEST_ARGS is intentionally word-split: it is a list of pytest arguments.
+          # shellcheck disable=SC2086
+          docker run \
+            --name "tests-${RUN_TAG}" \
+            --user "$(id -u):$(id -g)" \
+            --volume "${PWD}/artifacts:/app/artifacts" \
+            --env AUTOMATION_PIPELINE_RUN_ID="${GITHUB_RUN_ID}" \
+            "${IMAGE_NAME}:${GITHUB_SHA}" ${PYTEST_ARGS}
+          code=$?
+          echo "pytest exit code: ${code}"
+          echo "exit_code=${code}" >> "${GITHUB_OUTPUT}"
+          exit 0
+
+      - name: Generate character introductions (published when produced; not part of the gate)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        continue-on-error: true
+        run: |
+          docker run \
+            --name "introductions-${RUN_TAG}" \
+            --user "$(id -u):$(id -g)" \
+            --volume "${PWD}/artifacts:/app/artifacts" \
+            --env AUTOMATION_RANDOM_SEED=1234 \
+            --entrypoint python \
+            "${IMAGE_NAME}:${GITHUB_SHA}" -m briefcam_automation.main
+
+      - name: "Stage 4: quality gate"
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          python tools/quality_gate.py \
+            --junit artifacts/reports/junit.xml \
+            --pytest-exit-code "${{ steps.tests.outputs.exit_code }}"
+
+      - name: "Stage 5: publish artifacts"
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: automation-artifacts-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: "Stage 6: clean up this run's containers and images"
+        if: ${{ always() }}
+        run: |
+          # Best effort, scoped to the names created above; never touches other runs' resources.
+          docker rm --force "tests-${RUN_TAG}" "introductions-${RUN_TAG}" 2>/dev/null || true
+          docker rmi --force "${IMAGE_NAME}:${GITHUB_SHA}" "${IMAGE_NAME}:run-${RUN_TAG}" \
+            2>/dev/null || true

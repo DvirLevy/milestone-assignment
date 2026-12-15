@@ -3,9 +3,9 @@
 Automation solution for the BriefCam RMS home assignment: a Python framework (API client, Selenium
 UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 
-> **Status: framework foundation only.** Assignment tasks 1-8 (Rick and Morty logic, tests, Docker,
-> CI, Terraform, cleanup CLI, troubleshooting) are **not implemented yet** and are built one task at
-> a time. This README documents only what exists. See [Implementation status](#implementation-status).
+> **Status: Tasks 1-5 implemented; Tasks 6-8 (Terraform, cleanup CLI, troubleshooting) are not
+> started.** Tasks are built one at a time. This README documents only what exists. See
+> [Implementation status](#implementation-status).
 
 ## Implementation status
 
@@ -13,10 +13,13 @@ UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 |---|---|
 | Config, logging, errors, HTTP client, response validation, browser factory, screenshots | Implemented and unit-tested |
 | Headless Chrome start/stop through Selenium Manager | Validated locally (macOS, Chrome 158) |
-| Task 1: Rick and Morty client, models, selection, introductions | Not started |
-| Task 2: API integration tests | Not started |
-| Task 3: Selenium image test and page object | Not started |
-| Tasks 4-8: Docker, GitHub Actions, Terraform, cleanup CLI, troubleshooting | Not started |
+| Task 1: Rick and Morty client, models, selection, introductions, `main` | Implemented; run against the live API |
+| Task 2: unit tests (mocked HTTP) and live API tests | Implemented; passing |
+| Task 3: Selenium image test and `CharacterImagePage` | Implemented; passing locally and in Docker |
+| Task 4: Docker image | Built and run locally as linux/amd64 under emulation on Apple Silicon (see [Docker](#docker)); not yet run in CI |
+| Task 5: quality gate (`tools/quality_gate.py`) | Implemented; unit-tested; run against real reports |
+| Task 5: GitHub Actions workflow | Written and linted with actionlint; its steps were replayed locally with the same docker/gate commands. **Not yet run on GitHub.** |
+| Tasks 6-8: Terraform, cleanup CLI, troubleshooting | Not started |
 
 ## Architecture
 
@@ -29,10 +32,17 @@ UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
    (Session, retries)        (Chrome, headless)          logging_config.py
          │                           │                   exceptions.py
          ▼                           ▼
-   validators/response.py    utils/screenshots.py
-   (status + Pydantic)       (safe names, UTC)
+   api/rick_and_morty_client.py   ui/pages/character_image_page.py
+   (endpoints, pagination)        (locators, waits, load check)
+         │
+         ▼
+   services/ (selection, location, introductions, character_service)  ◄── main.py
+   models/ (Character, Episode)   validators/response.py   utils/screenshots.py
 ```
 
+- **Business logic** (`services/`) is pure where possible: selection takes plain data and an
+  injected `random.Random`; the location comparison uses `location.url` and returns
+  `SAME`, `DIFFERENT` or `UNDETERMINED` (two unknown locations are never `SAME`).
 - **HTTP transport** (`HttpClient`) knows nothing about the Rick and Morty API: it handles the
   pooled session, timeouts and bounded retries. API-specific clients (Task 1) sit above it.
 - **Validation** (`validators/response.py`) turns status codes and JSON into domain errors
@@ -44,18 +54,24 @@ UI, configuration, logging, reporting) and, on top of it, the assignment tasks.
 
 ```text
 src/briefcam_automation/
-├── api/http_client.py        # requests.Session, timeouts, bounded retries
-├── ui/browser_factory.py     # Chrome options, headless, local or explicit driver path
+├── api/                      # http_client.py (transport), rick_and_morty_client.py
+├── models/                   # character.py, episode.py (Pydantic v2)
+├── services/                 # selection, location, introductions, character_service
+├── ui/                       # browser_factory.py, pages/character_image_page.py
 ├── validators/response.py    # ensure_status, parse_response
+├── main.py                   # CLI: python -m briefcam_automation.main
 ├── utils/                    # sanitize.py (secret redaction), screenshots.py
 ├── config.py  exceptions.py  logging_config.py
 tests/{unit,api,ui}/ + conftest.py
 .env.dev  .env.test           # committed, non-secret
+tools/quality_gate.py         # CI quality gate (standard library only)
+.github/workflows/automation.yml
+Dockerfile  .dockerignore
 pyproject.toml  requirements.txt  requirements-dev.txt  .python-version
 ```
 
-Packages for later tasks (`models/`, `services/`, `ui/pages/`, `tools/`, `terraform/`) are created
-when their task is implemented.
+Packages for later tasks (`tools/cleanup/`, `terraform/`) are created when their task is
+implemented.
 
 ## Technology stack
 
@@ -97,6 +113,18 @@ environment variables. Select the environment with `--env` (pytest) or `AUTOMATI
 | `AUTOMATION_ARTIFACTS_DIR` | `<repo>/artifacts` | Where reports, logs and screenshots go |
 | `AUTOMATION_PIPELINE_RUN_ID` | unset | Used as the log execution id; a random id is generated otherwise |
 
+## Running the application
+
+```bash
+python -m briefcam_automation.main --env test --seed 42      # reproducible selection
+python -m briefcam_automation.main --min-characters 30       # override the threshold
+```
+
+Picks an episode with at least 30 characters, two distinct characters from it (one multi-id
+request), prints their introductions and the location comparison, and writes
+`artifacts/characters_introduction.txt`. Exit codes: `0` success, `1` runtime failure (API,
+validation, no eligible episode, filesystem), `2` invalid configuration.
+
 ## Running tests
 
 ```bash
@@ -112,6 +140,87 @@ Every run writes to `artifacts/`: `reports/junit.xml`, `reports/report.html`,
 `artifacts/` is git-ignored; a curated sample run is added for the submission at the end.
 
 Lint and format: `ruff check .` and `ruff format --check .`.
+
+## Docker
+
+The image bundles Python 3.12, a **pinned Chrome for Testing** and its matching chromedriver
+(selected by one `CHROME_VERSION` build argument and downloaded at build time), so nothing is
+downloaded when the container runs. Chrome runs headless as non-root user `automation` (UID 1000).
+
+```bash
+# Build. Chrome for Testing is linux x86_64 only, hence --platform (needed on Apple Silicon).
+docker build --platform linux/amd64 \
+  --build-arg VCS_REF="$(git rev-parse HEAD)" \
+  -t briefcam-automation:local .
+
+# Run the whole suite; artifacts appear in ./artifacts owned by you.
+mkdir -p artifacts
+docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
+  -v "$PWD/artifacts:/app/artifacts" briefcam-automation:local
+
+# Pass pytest arguments (the entrypoint is `python -m pytest`):
+docker run --rm ... briefcam-automation:local -m unit
+# Run the application instead of the tests:
+docker run --rm ... --entrypoint python briefcam-automation:local -m briefcam_automation.main --seed 42
+```
+
+- **Configuration:** every setting is an `AUTOMATION_*` environment variable, e.g.
+  `-e AUTOMATION_RANDOM_SEED=7 -e AUTOMATION_LOG_LEVEL=DEBUG` or `--env-file`. The image presets
+  `AUTOMATION_ENV=test`, headless mode, the Chrome and chromedriver paths and `--no-sandbox`.
+- **Artifacts:** reports, logs, screenshots and `characters_introduction.txt` go to
+  `/app/artifacts`; mount a host directory there. When using `--user <host uid>` you **must**
+  mount it (the image's own directory belongs to UID 1000 and is not writable by other users).
+- **Exit code:** the entrypoint is `python -m pytest` in exec form, so the container exits with
+  pytest's code (0 pass, 1 test failures, 5 nothing collected).
+- **Browser limitations:** Chrome needs `--no-sandbox` without extra privileges and
+  `--disable-dev-shm-usage` because Docker's default `/dev/shm` is 64 MB; both are applied through
+  `AUTOMATION_CHROME_NO_SANDBOX`. On Apple Silicon the amd64 Chrome runs under emulation and is
+  noticeably slower (about 20 s for the suite versus 8 s natively). The image is about 300 MB.
+- **Traceability:** `VCS_REF` and the Chrome version are stored as image labels.
+
+## CI/CD (GitHub Actions)
+
+`.github/workflows/automation.yml` runs on `push` to `main`, on every `pull_request` and manually
+(`workflow_dispatch`). The token is read-only (`contents: read`).
+
+| Stage | What happens |
+|---|---|
+| 1. Code validation | Checkout, Python 3.12, install `requirements-dev.txt`, `ruff check`, `ruff format --check` |
+| 2. Docker build | Image tagged `briefcam-automation:<commit SHA>` and `:run-<run id>-<attempt>`; the SHA is also stored as an OCI label |
+| 3. Tests | The suite runs in the container with the host-user mount; the **pytest exit code is captured, not swallowed**, and handed to the gate |
+| 4. Quality gate | `tools/quality_gate.py` evaluates the JUnit report and the exit code; a failing gate fails the workflow; the verdict goes to the job summary |
+| 5. Publish | `artifacts/` (JUnit, HTML, coverage, logs, screenshots, introductions) is uploaded with `if: !cancelled()`, so it is published when tests fail |
+| 6. Cleanup | `if: always()`: removes only this run's containers and image tags (named with the run id and attempt) |
+
+Manual runs accept `pytest_args` (e.g. `-m unit`), `min_pass_rate` and `max_failures`. Inputs reach
+the shell through environment variables, never by interpolation into scripts. A second step runs
+`main` to produce `characters_introduction.txt`; it is published but is not part of the gate.
+
+### Quality gate
+
+```bash
+python tools/quality_gate.py --junit artifacts/reports/junit.xml --pytest-exit-code "$CODE"
+# thresholds: --min-pass-rate / MIN_PASS_RATE (default 100), --max-failures / MAX_FAILURES (default 0)
+```
+
+| Exit | Meaning |
+|---|---|
+| 0 | Gate passed |
+| 1 | Tests ran, thresholds not met |
+| 2 | **Infrastructure or report problem**: report missing or invalid, no tests executed, test errors, pytest exit code other than 0/1, report and exit code disagree, or an internal gate error |
+| 3 | Invalid gate configuration (e.g. `MIN_PASS_RATE=150`) |
+
+Pass rate = passed / executed, where skipped tests are excluded. Infrastructure problems fail
+whatever the thresholds, so a relaxed threshold cannot turn an infrastructure failure green
+(verified: pytest exit 5 with `min 0, max 99` still returns 2).
+
+### Cleanup and its limits
+
+Cleanup runs on success, failure and cancellation (`if: always()`), and only touches names derived
+from this run's id and attempt, so it cannot remove another run's resources. It is best effort: if
+the runner is killed outright (power loss, forced termination, timeout of the whole job) no step
+runs. GitHub-hosted runners are discarded after each job, so nothing leaks there; on a
+self-hosted runner leftovers would need a separate periodic prune.
 
 ## Logging
 
@@ -129,8 +238,15 @@ message; console and file handlers; secrets redacted from every record; no dupli
 
 ## Known limitations and troubleshooting
 
-- Local UI validation ran on macOS arm64 only. Docker/CI execution is not yet implemented or validated.
+- Local UI validation ran natively on macOS arm64 (Chrome 158). The Docker image was validated on
+  the same machine as linux/amd64 under emulation; execution on a native amd64 host and in CI has
+  not been done yet.
+- **The workflow has not run on GitHub.** It is linted (actionlint 1.7.7) and its steps were
+  replayed locally; behaviours that only exist on GitHub (action versions, `upload-artifact`,
+  concurrency cancellation, the job summary rendering) are unverified. Actions are pinned by major
+  version tag, not by commit SHA.
+- The live API tests and the UI test depend on rickandmortyapi.com: an outage fails them by design.
 - **macOS: `ModuleNotFoundError: briefcam_automation` after install.** Python 3.12 ignores `.pth`
-  files carrying the macOS `hidden` flag. This happened once in this repository (cause not
-  identified). Check with `ls -lO .venv/lib/python3.12/site-packages/*.pth`; fix with
+  files carrying the macOS `hidden` flag. This happened several times in this repository (cause not
+  identified; the project lives under `~/Desktop`, possibly managed by iCloud). Check with `ls -lO .venv/lib/python3.12/site-packages/*.pth`; fix with
   `chflags -R nohidden .venv`.
