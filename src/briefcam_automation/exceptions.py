@@ -45,6 +45,14 @@ class ResponseValidationError(AutomationError):
     """A response body could not be parsed or does not match its expected model."""
 
 
+class SelectionError(AutomationError):
+    """Random selection is impossible for the given data."""
+
+
+class NoEligibleEpisodeError(SelectionError):
+    """No episode has enough characters."""
+
+
 class BrowserError(AutomationError):
     """The browser could not be started or configured."""
 
