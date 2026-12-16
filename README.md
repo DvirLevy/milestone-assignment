@@ -214,6 +214,25 @@ JUnit report, the screenshot and the introductions file are byte-for-byte what t
 
 Lint and format: `ruff check .` and `ruff format --check .`.
 
+### Shortcuts (`make`)
+
+A `Makefile` wraps the commands above, like npm scripts. Activate the venv first; `make help` lists
+everything. It also exports `PYTHONPATH=src`, which sidesteps the macOS hidden-`.pth` problem
+(see Known limitations).
+
+| Local | Docker (run `make docker-build` first) |
+|---|---|
+| `make ui` / `make ui-headed` | `make docker-ui` |
+| `make api` | `make docker-api` |
+| `make unit` | `make docker-unit` |
+| `make cli` / `make cli-execute` | `make docker-cli` / `make docker-cli-execute` |
+
+Also `make all` (every test, headless), `make lint`, `make app` (Task 1 with `--seed 42`) and
+`make site` (build and open the Pages site). `make unit` and `make cli` were run; the other
+targets use the same commands as the sections above but were not each run through `make`.
+A step-by-step Hebrew guide with and without Docker is in `docs/how-to-run.he.md`
+(`docs/how-to-run.he.html` is the same guide rendered as a page).
+
 ## Docker
 
 The image bundles Python 3.12, a **pinned Chrome for Testing** and its matching chromedriver
